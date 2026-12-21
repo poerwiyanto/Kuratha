@@ -1,0 +1,670 @@
+"""Deterministic quantitative & portfolio management tools for the Portfolio Copilot agent."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from src.ingestion.pipeline import add_watchlist_symbol
+from src.portfolio.core import (
+    EXTRA_FX_UNITS,
+    SLEEVE_LABELS,
+    SLEEVE_NAMES,
+    PortfolioDB,
+    compute_nav_stats,
+    compute_portfolio_snapshot,
+    compute_rebalance_plan,
+)
+from src.quant.backtest import (
+    analyze_correlations_and_crash_behavior,
+    run_historical_backtest,
+    run_severe_crisis_stress,
+)
+from src.quant.risk import compute_portfolio_risk_metrics, compute_series_risk_metrics
+from src.quant.wind_tunnel import (
+    build_custom_returns_frame,
+    run_multi_horizon_forecast,
+    run_wind_tunnel,
+)
+
+DEFAULT_REALISTIC_HAIRCUTS: dict[str, float] = {
+    "idx_equity": -5.0,
+    "us_equity": -6.0,
+    "gold_bars": -3.0,
+    "fx_reserve": -1.0,
+}
+
+TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_portfolio_state",
+            "description": "Read the user's live persisted SQLite portfolio holdings, IDR/SGD valuation, walk-away cash, sleeve weights vs target drift, custody split, alerts, and saved Investor Profile.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_market_snapshot",
+            "description": "Get latest daily prices, YTD & 1Y changes for tracked assets (Forex, Gold, IDX Stocks, RDPU Money Market, RDPT Fixed Income & SBN, US ETFs), Antam retail-vs-spot markup, and latest macro rates (BI rate, ID inflation, US 3M T-bill, USD/IDR, SGD/IDR).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "symbols": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of asset keys/symbols to inspect (e.g. ['gold_antam_idr', 'sgdidr', 'usdidr', 'BBCA.JK', 'idx_jkse']). Omit for full summary.",
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_wind_tunnel_forecast",
+            "description": "Run dual-engine Monte Carlo Wind Tunnel (Moving Block Bootstrap + GARCH(1,1) Student-t + t-Copula) for any custom asset weights, lump sum, monthly top-up, bank FX TD rates, multi-horizon (1Y/3Y/5Y/10Y), realistic return haircuts, optional Year-N correlation-breakdown crash shock, and optional Antam exit spread.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "weights": {
+                        "type": "object",
+                        "description": "Sleeve weights summing to 1.0 (or 100%). Keys: cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity. Omit to use user's saved target weights.",
+                    },
+                    "initial_lump_sum": {"type": "number", "description": "Starting amount in selected currency (e.g. 550000000 for Rp 550M)."},
+                    "monthly_top_up": {"type": "number", "description": "Monthly DCA top-up (0 for pure lump sum)."},
+                    "horizons": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "List of investment horizons in years, e.g. [1, 3, 5, 10] or [10].",
+                    },
+                    "currency": {"type": "string", "enum": ["IDR", "SGD"], "description": "Display currency (default IDR)."},
+                    "fx_sgd_weight": {"type": "number", "description": "Fraction of FX sleeve in SGD (0.0-1.0, e.g. 0.50 or 0.70). Defaults to Investor Profile."},
+                    "fx_sgd_rate_pct": {"type": "number", "description": "Gross annual SGD deposit interest rate % (e.g. 0.25 or 0.0). Defaults to Investor Profile."},
+                    "fx_usd_rate_pct": {"type": "number", "description": "Gross annual USD deposit interest rate % (e.g. 2.50 or 0.0). Defaults to Investor Profile."},
+                    "deposit_tax_pct": {"type": "number", "description": "Tax on bank deposit interest % (default 20.0)."},
+                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"], "description": "IDX equity proxy: bank_consumer (50% BBCA/BMRI/BBRI + 50% ICBP/MYOR/AMRT), jkse (price only), or jkse_div (JKSE + 3% div)."},
+                    "us_ticker": {"type": "string", "description": "US/Global ETF ticker if us_equity > 0 (default 'SPY')."},
+                    "apply_realistic_haircuts": {"type": "boolean", "description": "If true, applies conservative forward haircuts (IDX -5%, US -6%, Gold -3%, FX -1%/yr) to remove survivorship/bull-run bias."},
+                    "inject_shock": {"type": "boolean", "description": "Inject simultaneous correlation-breakdown shock across risky assets."},
+                    "shock_year": {"type": "integer", "description": "Year to inject shock (e.g. 8 or 4)."},
+                    "shock_drop_pct": {"type": "number", "description": "Simultaneous shock drop % (e.g. -20)."},
+                    "antam_exit_spread_pct": {"type": "number", "description": "Optional Antam sell buyback spread % (e.g. 9.5) if user plans to liquidate physical gold at end of horizon."},
+                    "n_paths": {"type": "integer", "description": "Number of Monte Carlo paths per engine (default 3000)."},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_historical_backtest",
+            "description": "Backtest any custom portfolio across 2010-2026 in both IDR and SGD: full CAGR, volatility, Max Monthly DD, Worst 1M, Avg DD, Avg Intra-Year Dip, Longest Underwater Streak, calendar year-by-year returns, rolling 1Y/3Y/5Y/10Y windows, and historical crisis/bull market regimes (2013, 2015, 2018, 2020 COVID, 2022, 2024-25, 2026).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "weights": {"type": "object", "description": "Sleeve weights (cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity). Omit for saved targets."},
+                    "start_amount_idr": {"type": "number", "description": "Starting lump sum in IDR (default 550000000)."},
+                    "monthly_top_up_idr": {"type": "number", "description": "Monthly DCA in IDR (default 0)."},
+                    "fx_sgd_weight": {"type": "number"},
+                    "fx_sgd_rate_pct": {"type": "number"},
+                    "fx_usd_rate_pct": {"type": "number"},
+                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"]},
+                    "us_ticker": {"type": "string"},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_severe_crisis_stress",
+            "description": "Stress-test any portfolio through Indonesia's two most severe historical crises using real FRED + Yahoo data: 1998 Asian Financial Crisis (Jul 1997-Jun 1999, +95% CPI inflation, Buy-and-Hold & Annual Rebalanced, -50% Corp RDPT credit shock) and 2008 Global Financial Crisis (Jan 2008-Dec 2009, -12% Corp RDPT shock) in IDR, Real CPI-Adjusted IDR, and SGD.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "weights": {"type": "object", "description": "Sleeve weights (cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity)."},
+                    "fx_sgd_weight": {"type": "number"},
+                    "rdpt_shock_2008": {"type": "number", "description": "Corp RDPT shock in 2008 (default -0.12 = -12%)."},
+                    "rdpt_shock_1998": {"type": "number", "description": "Corp RDPT shock in 1998 (default -0.50 = -50%)."},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_correlations_and_tail_risk",
+            "description": "Compute full N×N monthly correlation matrices in both IDR and SGD plus conditional average monthly returns of every asset during IDX worst 20% months and US worst 20% months.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fx_sgd_weight": {"type": "number"},
+                    "fx_sgd_rate_pct": {"type": "number"},
+                    "fx_usd_rate_pct": {"type": "number"},
+                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"]},
+                    "include_us_equity": {"type": "boolean", "description": "Include US S&P 500 (SPY) in correlation matrix (default true)."},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compute_rebalance_plan",
+            "description": "Check live portfolio drift against target weights and compute actionable Rupiah buy/trim trades across drifted sleeves.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "monthly_top_up_idr": {"type": "number", "description": "New monthly cash to deploy (0 for lump-sum band rebalance)."},
+                    "drift_band_pct": {"type": "number", "description": "Drift trigger threshold % (default 5.0)."},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_portfolio",
+            "description": "Directly modify the user's persisted SQLite portfolio or Investor Profile when requested: add_holding, update_holding, delete_holding, set_target_weights, or update_investor_profile.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["add_holding", "update_holding", "delete_holding", "set_target_weights", "update_investor_profile"],
+                    },
+                    "holding": {
+                        "type": "object",
+                        "description": "For add_holding/update_holding: {id?, sleeve, symbol, name, platform, quantity, unit_type (idr/sgd/usd/eur/aud/jpy/gbp/chf/myr/cny/hkd/gram/unit/lot), avg_cost_idr?, manual_price_idr?, notes?}.",
+                    },
+                    "holding_id": {"type": "integer", "description": "For delete_holding."},
+                    "target_weights": {"type": "object", "description": "For set_target_weights: map of sleeve -> decimal weight (e.g. {'fx_reserve':0.25, 'gold_bars':0.25, ...})."},
+                    "profile_patch": {"type": "object", "description": "For update_investor_profile: partial fields like fx_sgd_weight, fx_sgd_rate_pct, fx_usd_rate_pct, idr_cash_rate_pct, deposit_tax_pct, physical_gold_only, monthly_top_up_idr, horizon_years, banks_rule, notes."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_daily_risk_metrics",
+            "description": "Compute daily quantitative risk analytics using GARCH(1,1) Student-t volatility regime (Calm/Normal/Elevated/Storm), Sortino ratio, Ann. Volatility, Max/Current Drawdown, Worst 1D drop, 95% Daily CVaR, and (when asset_key is omitted) Euler crash-risk share across portfolio sleeves.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "asset_key": {
+                        "type": "string",
+                        "description": "Optional daily cache column (e.g. 'gold_antam_idr', 'sgdidr', 'rdpt_sbn_rd13', 'BBCA.JK'). Omit for full portfolio risk attribution.",
+                    },
+                    "range": {
+                        "type": "string",
+                        "enum": ["1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL"],
+                        "description": "Lookback window when asset_key is provided (default '1Y').",
+                    },
+                    "currency": {
+                        "type": "string",
+                        "enum": ["IDR", "SGD"],
+                        "description": "Currency for per-asset risk lookup (default 'IDR').",
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "manage_nav_and_transactions",
+            "description": "Read or update unitized daily Portfolio NAV (Base 100) and the Transactions & Cash-Flow Ledger (DEPOSIT, WITHDRAW, BUY, SELL, DIVIDEND). Adding or deleting DEPOSIT/WITHDRAW automatically updates and reverts NAV units accurately.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["get_nav", "lock_nav", "list_transactions", "add_transaction", "delete_transaction"],
+                    },
+                    "base_date": {"type": "string", "description": "Optional YYYY-MM-DD date for lock_nav."},
+                    "base_nav": {"type": "number", "description": "Starting NAV index for lock_nav (default 100.0)."},
+                    "transaction": {
+                        "type": "object",
+                        "description": "For add_transaction: {tx_date?, tx_type (DEPOSIT/WITHDRAW/BUY/SELL/DIVIDEND), sleeve, symbol?, quantity?, amount_idr, fee_idr?, notes?}.",
+                    },
+                    "transaction_id": {"type": "integer", "description": "For delete_transaction."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+]
+
+
+class AgentToolExecutor:
+    """Executes deterministic quant and portfolio tools on behalf of the Copilot LLM."""
+
+    def __init__(self, db: PortfolioDB, state: Any, cache_dir: Path) -> None:
+        self.db = db
+        self.state = state
+        self.cache_dir = Path(cache_dir)
+
+    def _resolve_weights(self, raw_w: dict[str, Any] | None) -> dict[str, float]:
+        if not raw_w:
+            tw = self.db.get_settings()["target_weights"]
+            return {k: float(v) for k, v in tw.items() if float(v) > 0}
+        cleaned = {k: max(0.0, float(v)) for k, v in raw_w.items() if k in SLEEVE_NAMES and float(v) > 0}
+        if not cleaned:
+            tw = self.db.get_settings()["target_weights"]
+            return {k: float(v) for k, v in tw.items() if float(v) > 0}
+        s = sum(cleaned.values())
+        return {k: v / s for k, v in cleaned.items()}
+
+    def _profile_defaults(self, args: dict[str, Any]) -> dict[str, Any]:
+        prof = self.db.get_investor_profile()
+        return {
+            "fx_sgd_weight": float(args.get("fx_sgd_weight", prof.get("fx_sgd_weight", 0.50))),
+            "fx_sgd_rate_pct": float(args.get("fx_sgd_rate_pct", prof.get("fx_sgd_rate_pct", 0.25))),
+            "fx_usd_rate_pct": float(args.get("fx_usd_rate_pct", prof.get("fx_usd_rate_pct", 2.50))),
+            "idr_cash_rate_pct": float(args.get("idr_cash_rate_pct", prof.get("idr_cash_rate_pct", 3.00))),
+            "deposit_tax_pct": float(args.get("deposit_tax_pct", prof.get("deposit_tax_pct", 20.0))),
+            "monthly_top_up_idr": float(args.get("monthly_top_up", args.get("monthly_top_up_idr", prof.get("monthly_top_up_idr", 0.0)))),
+        }
+
+    def execute(self, name: str, args: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
+        """Run named tool. Returns (result_dict, charts_list, portfolio_updated_bool)."""
+        args = args or {}
+        self.state.ensure_fresh()
+        charts: list[dict[str, Any]] = []
+        portfolio_updated = False
+
+        if name == "get_portfolio_state":
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            settings = self.db.get_settings()
+            return {"snapshot": snap, "settings": settings}, charts, False
+
+        if name == "get_market_snapshot":
+            daily = self.state.daily_idr
+            latest = daily.iloc[-1]
+            dt_now = str(daily.index[-1].date())
+            yr_start = daily.loc[f"{daily.index[-1].year}-01-01":]
+            p_ytd0 = yr_start.iloc[0] if len(yr_start) else daily.iloc[0]
+            p_1y = daily.iloc[max(0, len(daily) - 252)]
+
+            req_syms = args.get("symbols") or [
+                "sgdidr", "usdidr", "gold_antam_idr", "gold_spot_idr",
+                "rdpu_rd205", "rdpt_corp_rd1763", "rdpt_sbn_rd13", "idx_jkse",
+                "BBCA.JK", "BMRI.JK", "BBRI.JK", "ICBP.JK", "MYOR.JK", "AMRT.JK",
+            ]
+            assets_info = {}
+            for s in req_syms:
+                if s in daily.columns and pd.notna(latest[s]):
+                    v_now = float(latest[s])
+                    v_ytd = float(p_ytd0[s]) if pd.notna(p_ytd0[s]) and float(p_ytd0[s]) > 0 else v_now
+                    v_1y = float(p_1y[s]) if pd.notna(p_1y[s]) and float(p_1y[s]) > 0 else v_now
+                    assets_info[s] = {
+                        "latest_idr": round(v_now, 2),
+                        "ytd_pct": round((v_now / v_ytd - 1.0) * 100.0, 2),
+                        "change_1y_pct": round((v_now / v_1y - 1.0) * 100.0, 2),
+                    }
+            m_last = self.state.macro_m.iloc[-1]
+            macro = {
+                "as_of": str(self.state.macro_m.index[-1].date()),
+                "bi_rate_pct": round(float(m_last.get("bi_rate", m_last.get("id_short_rate_proxy", 0.0))), 2),
+                "id_inflation_yoy_pct": round(float(m_last.get("id_inflation_yoy", 0.0)), 2),
+                "us_3m_tbill_pct": round(float(m_last.get("DTB3", 0.0)), 2),
+                "us_10y_real_yield_pct": round(float(m_last.get("DFII10", 0.0)), 2),
+                "antam_premium_over_spot_pct": round(float(m_last.get("antam_premium_pct", 0.0)), 2),
+            }
+            return {"as_of_date": dt_now, "assets": assets_info, "macro": macro}, charts, False
+
+        if name == "run_wind_tunnel_forecast":
+            w = self._resolve_weights(args.get("weights"))
+            pdef = self._profile_defaults(args)
+            curr = "SGD" if str(args.get("currency", "IDR")).upper() == "SGD" else "IDR"
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            sgdidr_rate = float(snap["sgdidr_rate"]) or 14250.0
+            default_init = snap["total_market_idr"] if snap["total_market_idr"] > 0 else 550_000_000.0
+            default_mo = pdef["monthly_top_up_idr"]
+            if curr == "SGD":
+                if "initial_lump_sum" not in args:
+                    default_init = round(default_init / sgdidr_rate, 2)
+                if "monthly_top_up" not in args:
+                    default_mo = round(default_mo / sgdidr_rate, 2)
+            init_amt = float(args.get("initial_lump_sum", default_init))
+            mo_top = float(args.get("monthly_top_up", default_mo))
+            horizons = [int(h) for h in (args.get("horizons") or [10]) if 1 <= int(h) <= 30]
+            if not horizons:
+                horizons = [10]
+            n_paths = min(5000, max(500, int(args.get("n_paths", 3000))))
+            need_us = w.get("us_equity", 0.0) > 0
+            us_ticker = str(args.get("us_ticker", "SPY")) if need_us else None
+
+            ret_df = build_custom_returns_frame(
+                self.state.ret_idr,
+                self.state.ret_sgd,
+                currency=curr,
+                fx_sgd_weight=pdef["fx_sgd_weight"],
+                fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
+                fx_usd_rate_pct=pdef["fx_usd_rate_pct"],
+                idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
+                deposit_tax_pct=pdef["deposit_tax_pct"],
+                idx_mode=str(args.get("idx_mode", "bank_consumer")),
+                us_ticker=us_ticker,
+                cache_dir=self.cache_dir,
+            )
+            active_cols = [c for c in w.keys() if c in ret_df.columns]
+            ret_df = ret_df[active_cols]
+            haircuts = DEFAULT_REALISTIC_HAIRCUTS if args.get("apply_realistic_haircuts") else None
+            antam_spread = float(args.get("antam_exit_spread_pct", 0.0))
+            inject_shock = bool(args.get("inject_shock", False))
+            shock_yr = int(args.get("shock_year", max(1, max(horizons) - 2)))
+            shock_drop = float(args.get("shock_drop_pct", -20.0))
+
+            if len(horizons) > 1 and not inject_shock:
+                res = run_multi_horizon_forecast(
+                    returns_df=ret_df,
+                    weights_map=w,
+                    labels_map=SLEEVE_LABELS,
+                    currency=curr,
+                    initial_lump_sum=init_amt,
+                    monthly_top_up=mo_top,
+                    horizons=tuple(horizons),
+                    n_paths=n_paths,
+                    return_haircuts_annual_pct=haircuts,
+                    antam_exit_spread_pct=antam_spread,
+                )
+            else:
+                res = run_wind_tunnel(
+                    returns_df=ret_df,
+                    weights_map=w,
+                    labels_map=SLEEVE_LABELS,
+                    currency=curr,
+                    initial_lump_sum=init_amt,
+                    monthly_top_up=mo_top,
+                    horizon_years=horizons[0],
+                    n_paths=n_paths,
+                    inject_shock=inject_shock,
+                    shock_year=shock_yr,
+                    shock_drop_pct=shock_drop,
+                    return_haircuts_annual_pct=haircuts,
+                    antam_exit_spread_pct=antam_spread,
+                )
+
+            if res.get("fan_chart"):
+                charts.append(
+                    {
+                        "type": "fan",
+                        "title": f"Wind Tunnel Fan Chart ({res.get('longest_horizon') or str(horizons[0]) + 'Y'}, {'Realistic Haircut' if haircuts else 'Raw'})",
+                        "currency": curr,
+                        "data": res["fan_chart"],
+                    }
+                )
+            if res.get("histogram"):
+                charts.append(
+                    {
+                        "type": "histogram",
+                        "title": f"Terminal Wealth Distribution ({res.get('longest_horizon') or str(horizons[0]) + 'Y'})",
+                        "currency": curr,
+                        "n_paths": n_paths,
+                        "data": res["histogram"],
+                    }
+                )
+            # Strip large raw bin arrays from LLM text context to keep token usage lean
+            llm_res = {k: v for k, v in res.items() if k not in ("histogram", "fan_chart")}
+            fx_bk = snap.get("fx_breakdown") or {}
+            extra_fx_held = [k.upper() for k in fx_bk.keys() if k not in ("sgd", "usd")]
+            llm_res["assumptions_used"] = {
+                "weights_pct": {k: round(v * 100.0, 1) for k, v in w.items()},
+                "initial_lump_sum": init_amt,
+                "monthly_top_up": mo_top,
+                "fx_sgd_weight": pdef["fx_sgd_weight"],
+                "fx_sgd_rate_pct": pdef["fx_sgd_rate_pct"],
+                "fx_usd_rate_pct": pdef["fx_usd_rate_pct"],
+                "deposit_tax_pct": pdef["deposit_tax_pct"],
+                "realistic_haircuts_applied": bool(haircuts),
+                "fx_breakdown_live": fx_bk,
+                **(
+                    {"fx_proxy_note": f"Long-horizon Wind Tunnel models FX sleeve via SGD/USD; extra live currencies ({', '.join(extra_fx_held)}) are tracked daily in get_daily_risk_metrics."}
+                    if extra_fx_held
+                    else {}
+                ),
+            }
+            return llm_res, charts, False
+
+        if name == "run_historical_backtest":
+            w = self._resolve_weights(args.get("weights"))
+            pdef = self._profile_defaults(args)
+            need_us = w.get("us_equity", 0.0) > 0
+            us_ticker = str(args.get("us_ticker", "SPY")) if need_us else None
+            idx_mode = str(args.get("idx_mode", "bank_consumer"))
+            df_id = build_custom_returns_frame(
+                self.state.ret_idr, self.state.ret_sgd, "IDR",
+                fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
+                fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
+                deposit_tax_pct=pdef["deposit_tax_pct"],
+                idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+            )
+            df_sg = build_custom_returns_frame(
+                self.state.ret_idr, self.state.ret_sgd, "SGD",
+                fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
+                fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
+                deposit_tax_pct=pdef["deposit_tax_pct"],
+                idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+            )
+            res = run_historical_backtest(
+                df_id, df_sg, w,
+                start_amount_idr=float(args.get("start_amount_idr", 550_000_000.0)),
+                monthly_top_up_idr=float(args.get("monthly_top_up_idr", pdef["monthly_top_up_idr"])),
+            )
+            if res.get("chart"):
+                charts.append({"type": "backtest", "title": "Historical Growth & Drawdown (2010–2026, IDR)", "currency": "IDR", "data": res["chart"]})
+            llm_res = {k: v for k, v in res.items() if k != "chart"}
+            return llm_res, charts, False
+
+        if name == "run_severe_crisis_stress":
+            w = self._resolve_weights(args.get("weights"))
+            pdef = self._profile_defaults(args)
+            if self.state.crisis_df is None or self.state.crisis_df.empty:
+                return {"error": "crisis_1997_2009.csv is not available in cache."}, charts, False
+            res = run_severe_crisis_stress(
+                self.state.crisis_df,
+                w,
+                fx_sgd_weight=pdef["fx_sgd_weight"],
+                rdpt_shock_2008=float(args.get("rdpt_shock_2008", -0.12)),
+                rdpt_shock_1998=float(args.get("rdpt_shock_1998", -0.50)),
+            )
+            return res, charts, False
+
+        if name == "analyze_correlations_and_tail_risk":
+            pdef = self._profile_defaults(args)
+            inc_us = bool(args.get("include_us_equity", True))
+            idx_mode = str(args.get("idx_mode", "bank_consumer"))
+            df_id = build_custom_returns_frame(
+                self.state.ret_idr, self.state.ret_sgd, "IDR",
+                fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
+                fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
+                deposit_tax_pct=pdef["deposit_tax_pct"],
+                idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+            )
+            df_sg = build_custom_returns_frame(
+                self.state.ret_idr, self.state.ret_sgd, "SGD",
+                fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
+                fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
+                deposit_tax_pct=pdef["deposit_tax_pct"],
+                idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+            )
+            res = analyze_correlations_and_crash_behavior(df_id, df_sg, labels_map=SLEEVE_LABELS)
+            charts.append({"type": "correlation", "title": "Monthly Correlation Matrix (IDR, 2010–2026)", "data": res})
+            return res, charts, False
+
+        if name == "compute_rebalance_plan":
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            prof = self.db.get_investor_profile()
+            plan = compute_rebalance_plan(
+                snap,
+                monthly_top_up_idr=float(args.get("monthly_top_up_idr", prof.get("monthly_top_up_idr", 0.0))),
+                drift_band_pct=float(args.get("drift_band_pct", 5.0)),
+            )
+            return plan, charts, False
+
+        if name == "get_daily_risk_metrics":
+            asset_key = str(args.get("asset_key") or "").strip()
+            if asset_key:
+                curr = "SGD" if str(args.get("currency", "IDR")).upper() == "SGD" else "IDR"
+                is_fx_pair = asset_key not in self.state.daily_sgd.columns
+                df = self.state.daily_idr if (curr == "IDR" or is_fx_pair) else self.state.daily_sgd
+                if asset_key not in df.columns:
+                    return {"error": f"Asset '{asset_key}' not found in daily price cache."}, charts, False
+                s = df[asset_key].dropna()
+                range_u = str(args.get("range", "1Y")).upper()
+                offsets = {
+                    "1M": pd.DateOffset(months=1),
+                    "3M": pd.DateOffset(months=3),
+                    "6M": pd.DateOffset(months=6),
+                    "1Y": pd.DateOffset(years=1),
+                    "3Y": pd.DateOffset(years=3),
+                    "5Y": pd.DateOffset(years=5),
+                }
+                if range_u in offsets and not s.empty:
+                    s = s.loc[s.index[-1] - offsets[range_u] :]
+                return {
+                    "asset_key": asset_key,
+                    "currency": "IDR" if is_fx_pair else curr,
+                    "range": range_u,
+                    "risk": compute_series_risk_metrics(s),
+                }, charts, False
+
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            if float(snap["total_market_idr"]) > 0:
+                weights = {s["sleeve"]: float(s["current_pct"]) / 100.0 for s in snap["sleeves"]}
+                basis = "holdings"
+            else:
+                raw_tw = self.db.get_settings()["target_weights"]
+                weights = {k: float(raw_tw.get(k, 0.0)) for k in SLEEVE_NAMES}
+                basis = "target"
+            prof = self.db.get_investor_profile()
+            res = compute_portfolio_risk_metrics(
+                self.state.daily_idr,
+                self.state.daily_sgd,
+                weights,
+                labels_map=SLEEVE_LABELS,
+                basis=basis,
+                idr_cash_rate_pct=float(prof.get("idr_cash_rate_pct", 3.0)),
+                deposit_tax_pct=float(prof.get("deposit_tax_pct", 20.0)),
+                fx_breakdown=(snap.get("fx_breakdown") or None),
+            )
+            return res, charts, False
+
+        if name == "manage_nav_and_transactions":
+            action = str(args.get("action") or "").strip()
+            if action == "get_nav":
+                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                nav_state = self.db.get_nav_state()
+                if nav_state.get("locked"):
+                    self.db.record_nav_snapshot(snap["as_of_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]))
+                snaps = self.db.list_nav_snapshots()
+                return {
+                    "nav_state": nav_state,
+                    "stats": compute_nav_stats(nav_state, snaps),
+                    "recent_snapshots": snaps[-30:],
+                }, charts, False
+            if action == "lock_nav":
+                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                dt = str(args.get("base_date") or snap["as_of_date"]).strip()
+                base_nav = float(args.get("base_nav") or 100.0)
+                st = self.db.lock_initial_nav(dt, float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), base_nav=base_nav)
+                snaps = self.db.list_nav_snapshots()
+                return {"status": "locked", "nav_state": st, "stats": compute_nav_stats(st, snaps)}, charts, True
+            if action == "list_transactions":
+                return {"transactions": self.db.list_transactions(limit=50), "summary": self.db.get_transaction_summary()}, charts, False
+            if action == "add_transaction":
+                tx_payload = args.get("transaction")
+                if not isinstance(tx_payload, dict):
+                    return {"error": "Missing or invalid 'transaction' object."}, charts, False
+                tx = self.db.add_transaction(tx_payload)
+                if self.db.get_nav_state().get("locked"):
+                    delta = float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (-float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
+                    if delta != 0.0:
+                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                        row = self.db.record_nav_snapshot(tx["tx_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), cash_flow_delta_idr=delta)
+                        if row:
+                            ud = float(row.get("unit_delta_applied") or 0.0)
+                            self.db.set_transaction_unit_delta(int(tx["id"]), ud)
+                            tx["unit_delta"] = ud
+                return {"status": "saved", "transaction": tx, "summary": self.db.get_transaction_summary()}, charts, True
+            if action == "delete_transaction":
+                tid = args.get("transaction_id")
+                if tid is None:
+                    return {"error": "Missing 'transaction_id'."}, charts, False
+                tx = self.db.get_transaction(int(tid))
+                if not tx:
+                    return {"status": "not_found", "transaction_id": int(tid)}, charts, False
+                self.db.delete_transaction(int(tid))
+                if self.db.get_nav_state().get("locked"):
+                    delta = -float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
+                    stored_ud = float(tx.get("unit_delta") or 0.0)
+                    if delta != 0.0 or abs(stored_ud) > 0:
+                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                        self.db.record_nav_snapshot(
+                            tx["tx_date"],
+                            float(snap["total_market_idr"]),
+                            float(snap["sgdidr_rate"]),
+                            cash_flow_delta_idr=delta,
+                            explicit_unit_delta=(-stored_ud if abs(stored_ud) > 0 else None),
+                        )
+                return {"status": "deleted", "transaction_id": int(tid), "summary": self.db.get_transaction_summary()}, charts, True
+            return {"error": f"Unknown manage_nav_and_transactions action: {action}"}, charts, False
+
+        if name == "update_portfolio":
+            action = str(args.get("action", ""))
+            if action in ("add_holding", "update_holding"):
+                holding_payload = args.get("holding")
+                if not isinstance(holding_payload, dict):
+                    return {"error": "Missing or invalid 'holding' object."}, charts, False
+                unit = str(holding_payload.get("unit_type", "idr")).strip().lower()
+                fx_warning: str | None = None
+                if unit in EXTRA_FX_UNITS and f"{unit}idr" not in self.state.daily_idr.columns:
+                    try:
+                        add_watchlist_symbol(unit.upper(), "forex", f"{unit.upper()} / IDR")
+                        self.state.reload()
+                    except Exception as exc:
+                        fx_warning = f"Auto-fetch for {unit.upper()}/IDR failed ({exc}); holding saved using avg_cost_idr fallback."
+                h = self.db.upsert_holding(holding_payload)
+                portfolio_updated = True
+                out_p: dict[str, Any] = {"status": "saved", "action": action, "holding": h}
+                if fx_warning:
+                    out_p["warning"] = fx_warning
+                return out_p, charts, portfolio_updated
+            if action == "delete_holding":
+                hid = args.get("holding_id")
+                if hid is None:
+                    return {"error": "Missing 'holding_id'."}, charts, False
+                ok = self.db.delete_holding(int(hid))
+                portfolio_updated = ok
+                return {"status": "deleted" if ok else "not_found", "holding_id": int(hid)}, charts, portfolio_updated
+            if action == "set_target_weights":
+                tw_raw = args.get("target_weights") or {}
+                clean = {s: max(0.0, float(tw_raw.get(s, 0.0))) for s in SLEEVE_NAMES}
+                tot = sum(clean.values())
+                if tot <= 0:
+                    return {"error": "Target weights must sum to a positive number."}, charts, False
+                norm = {s: round(v / tot, 4) for s, v in clean.items()}
+                settings = self.db.update_settings({"target_weights": norm, "strategy": "custom"})
+                portfolio_updated = True
+                return {"status": "saved", "target_weights": settings["target_weights"]}, charts, portfolio_updated
+            if action == "update_investor_profile":
+                prof = self.db.update_investor_profile(args.get("profile_patch") or {})
+                portfolio_updated = True
+                return {"status": "saved", "investor_profile": prof}, charts, portfolio_updated
+            return {"error": f"Unknown update_portfolio action: {action}"}, charts, False
+
+        return {"error": f"Unknown tool: {name}"}, charts, False

@@ -1,0 +1,78 @@
+# Generic asset-class registry for Phase 1-2 research and Phase 3-4 portfolio management.
+# Any specific Bareksa fund symbol or IPOT ticker can be swapped here without code changes.
+
+date_range:
+  start: "2010-01-04"
+  # end omitted -> uses latest available market date dynamically
+
+forex:
+  source: "frankfurter"
+  base: "USD"
+  symbols: ["IDR", "SGD"]
+  pairs:
+    usdidr: "USD/IDR"
+    sgdidr: "SGD/IDR"
+
+yielding_fx:
+  usd_tbill_etf:
+    ticker: "SHV"
+    currency: "USD"
+    name: "iShares Short Treasury Bond ETF (USD T-Bill Proxy)"
+  sgd_bond_etf:
+    ticker: "A35.SI"
+    currency: "SGD"
+    name: "ABF Singapore Bond Index Fund ETF (SGD Yield Proxy)"
+
+reksadana:
+  source: "risan/reksadana-id"
+  rdpu:
+    primary:
+      symbol: "RD205"
+      name: "Batavia Dana Kas Maxima"
+      bareksa_id: 1057
+    secondary:
+      symbol: "RD1766"
+      name: "TRIM Kas 2 Kelas A"
+      bareksa_id: 1093
+  corp_rdpt:
+    market_priced:
+      symbol: "RD1763"
+      name: "TRIM Dana Tetap 2 Kelas A"
+      bareksa_id: 386
+    smooth_trap_demo:
+      symbol: "RD556"
+      name: "Danamas Stabil"
+      bareksa_id: 381
+  govt_sbn_control:
+    symbol: "RD13"
+    name: "ABF Indonesia Bond Index Fund (Govt SBN Control - Excluded)"
+
+gold:
+  global_futures_ticker: "GC=F"
+  troy_ounce_to_grams: 31.1034768
+  antam_hf_dataset: "theonegareth/antam_historical_gold_prices"
+  antam_hf_file: "Antam_historical_gold_prices.csv"
+
+idx_equities:
+  broad_benchmark: "^JKSE"
+  quality_non_hsc_basket:
+    - "BBCA.JK"
+    - "BMRI.JK"
+    - "BBRI.JK"
+    - "KLBF.JK"
+    - "AMRT.JK"
+  hsc_rejection_examples:
+    - "ICBP.JK"
+    - "MYOR.JK"
+  watchlist_extra:
+    - "SIDO.JK"
+
+macro_causal:
+  fred:
+    DFII10: "US 10Y Real Yield (TIPS)"
+    DGS10: "US 10Y Nominal Treasury Yield"
+    DTB3: "US 3M T-Bill Secondary Market Rate"
+    DTWEXBGS: "Nominal Broad US Dollar Index"
+  indonesia_risan:
+    bi_rate: "data/macro/bi-rate.csv"
+    inflation: "data/macro/inflation.csv"

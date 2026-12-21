@@ -1,0 +1,54 @@
+{
+  "id": "/",
+  "name": "KoiFlow",
+  "short_name": "KoiFlow",
+  "description": "KoiFlow — personal multi-asset wealth tracker, daily Indonesian & global prices, and AI portfolio copilot.",
+  "start_url": "/?tab=ledger&source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png?v=2",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-maskable-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "My Portfolio",
+      "short_name": "Portfolio",
+      "url": "/?tab=ledger",
+      "icons": [{ "src": "/static/icons/icon-192.png?v=2", "sizes": "192x192" }]
+    },
+    {
+      "name": "Daily Prices",
+      "short_name": "Markets",
+      "url": "/?tab=prices",
+      "icons": [{ "src": "/static/icons/icon-192.png?v=2", "sizes": "192x192" }]
+    },
+    {
+      "name": "Copilot Chat",
+      "short_name": "Copilot",
+      "url": "/?tab=chat",
+      "icons": [{ "src": "/static/icons/icon-192.png?v=2", "sizes": "192x192" }]
+    }
+  ]
+}

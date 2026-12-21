@@ -1,0 +1,164 @@
+categories:
+  forex:
+    label: Forex (vs IDR)
+    icon: 💱
+    source: Frankfurter ECB (Free)
+    items:
+    - key: sgdidr
+      symbol: SGD
+      name: SGD / IDR
+      sub: Singapore Dollar · ECB Daily
+      color: '#0d9488'
+      unit: Rp/SGD
+      locked: true
+    - key: usdidr
+      symbol: USD
+      name: USD / IDR
+      sub: US Dollar · ECB Daily
+      color: '#0284c7'
+      unit: Rp/USD
+      locked: true
+  gold:
+    label: Gold Price
+    icon: 🪙
+    source: Antam Calibrated + Yahoo Spot (Free)
+    items:
+    - key: gold_antam_idr
+      symbol: ANTAM
+      name: Antam Gold Bars
+      sub: Physical IDR/gram (spot calibrated)
+      color: '#ca8a04'
+      unit: Rp/g
+      locked: true
+    - key: gold_spot_idr
+      symbol: GC=F
+      name: Global Gold Spot
+      sub: World Gold Converted to IDR/gram
+      color: '#eab308'
+      unit: Rp/g
+      locked: true
+  idx_stocks:
+    label: IDX Stocks
+    icon: 📈
+    source: Yahoo Finance (Free)
+    items:
+    - key: idx_jkse
+      symbol: ^JKSE
+      name: IHSG (^JKSE)
+      sub: Broad Indonesia Market Index
+      color: '#64748b'
+      unit: Pts
+      locked: true
+    - key: BBCA.JK
+      symbol: BBCA.JK
+      name: BBCA.JK
+      sub: Bank Central Asia
+      color: '#0f766e'
+      unit: Rp
+      locked: false
+    - key: BMRI.JK
+      symbol: BMRI.JK
+      name: BMRI.JK
+      sub: Bank Mandiri
+      color: '#0284c7'
+      unit: Rp
+      locked: false
+    - key: BBRI.JK
+      symbol: BBRI.JK
+      name: BBRI.JK
+      sub: Bank Rakyat Indonesia
+      color: '#2563eb'
+      unit: Rp
+      locked: false
+    - key: ICBP.JK
+      symbol: ICBP.JK
+      name: ICBP.JK
+      sub: Indofood CBP (Consumer)
+      color: '#16a34a'
+      unit: Rp
+      locked: false
+    - key: MYOR.JK
+      symbol: MYOR.JK
+      name: MYOR.JK
+      sub: Mayora Indah (Consumer)
+      color: '#d97706'
+      unit: Rp
+      locked: false
+    - key: AMRT.JK
+      symbol: AMRT.JK
+      name: AMRT.JK
+      sub: Alfamart (Consumer Retail)
+      color: '#dc2626'
+      unit: Rp
+      locked: false
+    - key: SIDO.JK
+      symbol: SIDO.JK
+      name: SIDO.JK
+      sub: IDX Equity (Yahoo Finance)
+      color: '#0f766e'
+      unit: Rp
+      locked: false
+  rdpu:
+    label: RDPU (Money Market)
+    icon: 💵
+    source: Bareksa/Bibit Public NAV (Free)
+    items:
+    - key: rdpu_rd205
+      symbol: RD205
+      name: Batavia Dana Kas Maxima (RD205)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#3b82f6'
+      unit: NAV
+      locked: true
+    - key: rdpu_rd1766
+      symbol: RD1766
+      name: TRIM Kas 2 (RD1766)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#60a5fa'
+      unit: NAV
+      locked: false
+    - key: fund_2106
+      symbol: '2106'
+      name: Capital Money Market Fund (2106)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#3b82f6'
+      unit: NAV
+      locked: false
+  corp_rdpt:
+    label: RDPT (Fixed Income)
+    icon: 📄
+    source: Bareksa/Bibit Public NAV (Free)
+    items:
+    - key: rdpt_corp_rd1763
+      symbol: RD1763
+      name: TRIM Dana Tetap 2 (RD1763)
+      sub: Fixed Income Mutual Fund (RDPT)
+      color: '#6366f1'
+      unit: NAV
+      locked: true
+    - key: rdpt_stabil_rd556
+      symbol: RD556
+      name: Danamas Stabil (RD556)
+      sub: Fixed Income Mutual Fund (RDPT)
+      color: '#8b5cf6'
+      unit: NAV
+      locked: false
+    - key: fund_2240
+      symbol: '2240'
+      name: STAR Stable Income Fund Kelas Utama (2240)
+      sub: Fixed Income Mutual Fund (RDPT)
+      color: '#6366f1'
+      unit: NAV
+      locked: false
+    - key: rdpt_sbn_rd13
+      symbol: RD13
+      name: ABF Indonesia Bond Index Fund (RD13)
+      sub: Government Bond / SBN Index Fund (RDPT)
+      color: '#ec4899'
+      unit: NAV
+      locked: false
+  us_etfs:
+    label: US / Global ETFs
+    icon: 🌐
+    source: Yahoo Finance (Free)
+    items: []

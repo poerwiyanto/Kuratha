@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f7fb" id="themeColorMeta" />
+  <meta name="description" content="Personal multi-asset wealth ledger, daily market prices, and AI portfolio copilot." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="KoiFlow" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/icons/favicon.svg?v=2" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=2" />
+  <title>KoiFlow</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('wc_theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('themeColorMeta');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#090e1a' : '#f5f7fb');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/app.css?v=23" />
+</head>
+<body>
+  <!-- Sticky Frosted Top Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="/static/icons/icon-192.png?v=2" alt="KoiFlow" class="brand-logo" width="32" height="32" />
+        <div class="brand-text">
+          <span class="brand-name">KoiFlow</span>
+          <span class="brand-meta" id="headerSyncMeta">Multi-asset workspace</span>
+        </div>
+      </div>
+
+      <!-- Desktop Inline Navigation -->
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <button class="nav-pill active" data-nav="ledger">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+          <span>Portfolio</span>
+        </button>
+        <button class="nav-pill" data-nav="prices">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          <span>Markets</span>
+        </button>
+        <button class="nav-pill" data-nav="chat">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Copilot</span>
+        </button>
+      </nav>
+
+      <div class="top-actions">
+        <select class="curr-pill curr-select" id="currSelect" title="Display currency (synced with Markets FX)" aria-label="Display currency">
+          <option value="IDR">IDR</option>
+        </select>
+        <button class="icon-btn install-btn" id="installAppBtn" title="Install as app" aria-label="Install app" style="display:none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+        </button>
+        <button class="icon-btn" id="refreshBtn" title="Sync daily prices" aria-label="Sync daily prices">
+          <svg id="refreshIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+        </button>
+        <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme"></button>
+        <button class="icon-btn" id="logoutBtn" title="Sign out" aria-label="Sign out">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Offline Notice Bar -->
+  <div id="offlineBanner" class="offline-banner" role="status" style="display:none;">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" x2="22" y1="2" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><line x1="12" x2="12.01" y1="20" y2="20"/></svg>
+    <span>You're offline — showing last loaded view</span>
+  </div>
+
+  <!-- iOS Install Tip Banner (auto-hidden when standalone or dismissed) -->
+  <div id="iosInstallBanner" class="ios-banner" style="display:none;">
+    <div class="ios-banner-text">
+      <strong>Install KoiFlow</strong>
+      <span>Tap <em>Share</em> then <em>Add to Home Screen</em> for full-screen mobile access.</span>
+    </div>
+    <button class="btn btn-sm btn-ghost" id="dismissIosBannerBtn" aria-label="Dismiss install tip">Dismiss</button>
+  </div>
+
+  <main class="container">
+    <!-- ==================== PORTFOLIO & COPILOT ==================== -->
+    <section id="tab-portfolio" class="tab-panel active">
+      <!-- SUB-VIEW A: AI COPILOT CHAT -->
+      <div id="view-chat" class="chat-shell" style="display:none;">
+        <div class="chat-topbar">
+          <div class="chat-summary" id="chat-port-summary">
+            <span class="muted">Loading portfolio snapshot...</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="status-pill" id="chat-model-badge">Copilot</span>
+            <button type="button" class="icon-btn icon-btn-sm" id="openCopilotSettingsBtn" title="Copilot Model &amp; Key Settings" aria-label="Copilot Settings">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+            <button type="button" class="info-btn" data-tip-title="Portfolio Copilot" data-tip="Shows your live portfolio value, Non-IDR Safety Shield %, and active AI model. Tap the gear icon to choose your LLM provider, model ID, or save an API key. Copilot reads your holdings, rules, and daily market data via deterministic quant tools — it never guesses numbers." aria-label="About Copilot">i</button>
+          </div>
+        </div>
+
+        <div id="llm-setup-banner" class="callout callout-amber" style="display:none;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="callout-icon"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+          <div><strong>LLM API key required:</strong> Open <strong>Copilot Settings</strong> (gear icon) to configure your provider, model, and API key.</div>
+        </div>
+
+        <div class="session-bar">
+          <div class="select-wrap">
+            <select id="sessionSelect" aria-label="Chat sessions"></select>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="newSessionBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+            <span>New</span>
+          </button>
+          <button class="icon-btn icon-btn-sm icon-btn-danger" id="delSessionBtn" title="Delete current chat" aria-label="Delete chat">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+          </button>
+        </div>
+
+        <div class="chat-feed" id="chat-feed" aria-live="polite"></div>
+
+        <!-- Quick Prompts (compact scrollable strip shown after welcome or always accessible) -->
+        <div class="chips-row" id="quickChipsRow">
+          <button class="chip" data-prompt="Forecast my target portfolio for 1Y, 3Y, 5Y, and 10Y with realistic haircuts using my saved bank FX rates and current portfolio value.">Forecast 1Y–10Y</button>
+          <button class="chip" data-prompt="Stress-test my target portfolio through the 1998 Asian Financial Crisis and 2008 Global Financial Crisis in IDR, Real CPI-adjusted IDR, and SGD.">1998 &amp; 2008 Stress Test</button>
+          <button class="chip" data-prompt="Backtest my target portfolio from 2010 to 2026 year-by-year in IDR and SGD, including Max Monthly DD and Average DD.">Backtest 2010–2026</button>
+          <button class="chip" data-prompt="Show the correlation matrix of all asset classes and what each sleeve did during IDX and US crash months.">Correlations &amp; Crashes</button>
+          <button class="chip" data-prompt="Check my current holdings drift vs target and give me a rebalancing plan following my Investor Profile rules.">Rebalance Plan</button>
+        </div>
+
+        <div class="chat-composer">
+          <textarea id="chatInput" rows="1" placeholder="Ask Copilot anything..."></textarea>
+          <button class="send-btn" id="chatSendBtn" aria-label="Send message">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW B: MY PORTFOLIO LEDGER -->
+      <div id="view-ledger" style="display:block;">
+        <!-- Hero Portfolio Net Worth Summary -->
+        <div class="hero-card" id="port-kpis"></div>
+        <div id="port-alerts"></div>
+
+        <!-- Daily Portfolio NAV Tracker (Base = 100) -->
+        <div class="card" id="portfolioNavCard">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Portfolio NAV (Base 100) <button type="button" class="info-btn" data-tip-title="Unitized Portfolio NAV" data-tip="Locks your initial portfolio at NAV = 100.00 like a mutual fund. Future deposits and withdrawals issue or redeem units at the prevailing NAV so cash flows never fake a gain or loss — only real investment performance moves NAV." aria-label="About Portfolio NAV">i</button></h2>
+              <p class="card-sub" id="navSub">Lock your starting portfolio at NAV 100 to track true daily performance</p>
+            </div>
+            <div class="btn-group">
+              <span class="badge badge-neutral" id="navLatestBadge">Not locked</span>
+              <button class="btn btn-primary btn-sm" id="lockNavBtn">Lock NAV = 100</button>
+            </div>
+          </div>
+          <div id="navStatsRow" class="nav-stats-row" style="display:none;"></div>
+          <div class="chart-canvas-wrap" id="navChartWrap" style="display:none;"><canvas id="navCanvas"></canvas></div>
+          <div class="chart-hover-readout" id="navHover" style="display:none;"></div>
+          <div id="navEmptyHint" class="muted" style="font-size:12.5px;">Add your real holdings, then click <strong>Lock NAV = 100</strong> to start recording your daily unitized NAV chart.</div>
+        </div>
+
+        <!-- Allocation Donut + Target Drift (2-col on desktop) -->
+        <div class="split-grid">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Allocation Mix <button type="button" class="info-btn" data-tip-title="Allocation Mix" data-tip="Shows how your money is split across 8 asset buckets (sleeves): IDR Cash/Deposito, Multi-Currency FX, Gold, RDPU, RDPT Fixed Income, Government Bonds (SBN/ORI/SR/FR), IDX Stocks, and US/Global ETFs. The center % is your Non-IDR Shield (FX + Gold + US ETFs)." aria-label="About Allocation Mix">i</button></h2>
+                <p class="card-sub">Current weights across 8 sleeves</p>
+              </div>
+              <span class="badge badge-neutral" id="allocAsOf">—</span>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-canvas-wrap">
+                <canvas id="allocDonutCanvas"></canvas>
+                <div class="donut-center" id="donutCenter"></div>
+              </div>
+              <div class="donut-legend" id="donutLegend"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Drift vs. Target <button type="button" class="info-btn" data-tip-title="Drift vs. Target" data-tip="Compares what you actually hold (colored bar) against your target mix (vertical pin). If a bucket drifts more than ±5% away from target, rebalancing is suggested. Tap Edit Target to change weights anytime." aria-label="About Drift vs Target">i</button></h2>
+                <p class="card-sub">Pin marks target allocation</p>
+              </div>
+              <div class="btn-group">
+                <span class="badge badge-blue" id="maxDriftBadge">±5% band</span>
+                <button class="btn btn-secondary btn-sm" id="openTargetModalBtn">Edit Target</button>
+              </div>
+            </div>
+            <div id="drift-bars"></div>
+          </div>
+        </div>
+
+        <!-- Portfolio Risk & Volatility Card -->
+        <div class="card" id="portfolioRiskCard">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Risk &amp; Volatility <button type="button" class="info-btn" data-tip-title="Portfolio Risk &amp; Volatility" data-tip="Previews your Target Mix when your ledger is empty (Rp 0), or your actual holdings once you add positions. Sortino measures return per bad swing (higher is better). GARCH Vol forecasts current volatility vs. normal (Calm / Normal / Elevated / Storm). Max DD is the worst peak-to-trough drop since 2010. 95% CVaR is the average loss on the worst 5% of days. Crash Risk Share shows which sleeves drive the pain during bad days." aria-label="About Portfolio Risk">i</button></h2>
+              <p class="card-sub" id="portRiskSub">Historical daily risk profile &amp; GARCH regime</p>
+            </div>
+            <div class="btn-group">
+              <span class="badge badge-neutral" id="portRiskBasis">—</span>
+              <span class="badge badge-neutral" id="portRiskRegime">—</span>
+            </div>
+          </div>
+          <div class="risk-kpi-grid" id="portRiskKpis">
+            <div class="muted" style="font-size:12.5px;">Calculating risk metrics...</div>
+          </div>
+          <div class="risk-note" id="portRiskNote"></div>
+          <div class="risk-attrib-wrap" id="portRiskAttribWrap" style="display:none;">
+            <div class="risk-attrib-head">Crash Risk Share (Worst 5% Days) vs. Weight</div>
+            <div id="portRiskAttribList"></div>
+          </div>
+        </div>
+
+        <!-- Actionable Rebalance Preview Card -->
+        <div class="card" id="rebalanceCard" style="display:none;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Rebalance Guidance <button type="button" class="info-btn" data-tip-title="Rebalance Guidance" data-tip="Suggests Rupiah buy or trim moves to bring drifted buckets back toward your target mix. If you have a monthly top-up set, new cash is routed into underweight buckets first." aria-label="About Rebalance Guidance">i</button></h2>
+              <p class="card-sub" id="rebalanceSummary">—</p>
+            </div>
+            <span class="badge badge-neutral" id="rebalanceStatusBadge">—</span>
+          </div>
+          <div id="rebalanceList" class="rebal-list"></div>
+        </div>
+
+        <!-- Holdings Ledger -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Holdings Ledger <button type="button" class="info-btn" data-tip-title="Holdings Ledger" data-tip="Your personal record of everything you actually own — stocks, mutual funds, gold bars, and FX deposits. Positions are priced automatically against the latest daily market data to calculate net worth, P&amp;L, and drift." aria-label="About Holdings Ledger">i</button></h2>
+              <p class="card-sub" id="holdingsCountSub">Tracked positions &amp; live valuation</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" id="loadSampleBtn">Load Sample</button>
+              <button class="btn btn-primary btn-sm" id="openAddHoldingBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+                <span>Add Holding</span>
+              </button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="holdings-table">
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th class="num col-qty">Qty</th>
+                  <th class="num">Value</th>
+                  <th class="num">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="holdings-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Transactions & Cash-Flow Ledger -->
+        <div class="card" id="txCard">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Transactions &amp; Cash Flows <button type="button" class="info-btn" data-tip-title="Transactions &amp; Cash Flows" data-tip="Log real deposits, withdrawals, buys, sells, and dividends. Deposits and withdrawals automatically adjust your unitized NAV units so cash flows never distort your return chart." aria-label="About Transactions">i</button></h2>
+              <p class="card-sub" id="txSummarySub">No transactions logged yet</p>
+            </div>
+            <button class="btn btn-primary btn-sm" id="openTxModalBtn">+ Log Tx</button>
+          </div>
+          <div id="txStatsStrip" class="tx-stats-strip" style="display:none;"></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date / Type</th><th>Asset</th><th class="num">Amount</th><th></th></tr></thead>
+              <tbody id="txBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Investor Profile & Rules -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Investor Profile &amp; Bank Rules <button type="button" class="info-btn" data-tip-title="Investor Profile &amp; Bank Rules" data-tip="Your saved personal constraints — FX split, exact bank deposit rates, deposit tax, monthly top-up, horizon, and gold rules. Copilot reads these automatically before every forecast, backtest, and rebalance plan." aria-label="About Investor Profile">i</button></h2>
+              <p class="card-sub">Automatically applied by Copilot in every simulation</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" id="exportDataBtn">Export JSON</button>
+              <button class="btn btn-primary btn-sm" id="saveProfileBtn">Save Profile</button>
+            </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="fld-group"><label class="fld" for="profIdrRate">IDR Bank TD Rate (%/yr)</label><input type="number" id="profIdrRate" min="0" max="20" step="0.05" /></div>
+            <div class="fld-group"><label class="fld" for="profSgdRate">SGD Bank TD Rate (%/yr)</label><input type="number" id="profSgdRate" min="0" max="20" step="0.05" /></div>
+            <div class="fld-group"><label class="fld" for="profUsdRate">USD Bank TD Rate (%/yr)</label><input type="number" id="profUsdRate" min="0" max="20" step="0.05" /></div>
+            <div class="fld-group"><label class="fld" for="profSgdW">SGD Share of FX (%)</label><input type="number" id="profSgdW" min="0" max="100" step="5" /></div>
+            <div class="fld-group"><label class="fld" for="profTax">Deposit Tax (%)</label><input type="number" id="profTax" min="0" max="50" step="1" /></div>
+            <div class="fld-group"><label class="fld" for="profTopUp">Monthly Top-Up (Rp)</label><input type="number" id="profTopUp" min="0" step="500000" /></div>
+            <div class="fld-group"><label class="fld" for="profHorizon">Horizon (Years)</label><input type="number" id="profHorizon" min="1" max="30" /></div>
+          </div>
+          <div class="toggle-row">
+            <label class="switch-label">
+              <input type="checkbox" id="profPhysicalGoldOnly" />
+              <span class="switch-ui"></span>
+              <span>Physical gold only</span>
+            </label>
+          </div>
+          <div class="fld-group"><label class="fld" for="profBanks">Bank / Custody Rule</label><input type="text" id="profBanks" placeholder="e.g. OJK-regulated / LPS-insured banks" /></div>
+          <div class="fld-group" style="margin-bottom:0;"><label class="fld" for="profNotes">Personal Rules &amp; Notes</label><textarea id="profNotes" rows="2" placeholder="Constraints, risk limits, or custody preferences..."></textarea></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MARKETS (DAILY ASSET PRICES) ==================== -->
+    <section id="tab-prices" class="tab-panel">
+      <div class="markets-grid">
+        <!-- Chart Panel -->
+        <div class="markets-chart-col">
+          <div class="card chart-hero-card">
+            <div class="card-head" style="align-items:flex-start;">
+              <div>
+                <div class="asset-title-row">
+                  <span class="asset-dot" id="dailyDot"></span>
+                  <h2 class="card-title" id="daily-title">Antam Gold Bars</h2>
+                  <button type="button" class="info-btn" data-tip-title="Daily Price Chart" data-tip="Tracks daily business-day prices across your chosen timeframe. Touch/drag or hover to inspect exact values. For Antam Gold, the dashed line shows global spot price and the badge shows retail markup. Max Dip is the biggest peak-to-trough drop in that period." aria-label="About Price Chart">i</button>
+                </div>
+                <p class="card-sub" id="daily-sub">Daily business-day prices</p>
+              </div>
+              <span class="badge badge-green" id="prices-as-of">● Live</span>
+            </div>
+
+            <div class="hero-price-row" id="daily-price-hero"></div>
+
+            <div class="tf-row" role="tablist" aria-label="Timeframe">
+              <button class="tf-btn" data-tf="1M">1M</button>
+              <button class="tf-btn" data-tf="3M">3M</button>
+              <button class="tf-btn" data-tf="6M">6M</button>
+              <button class="tf-btn active" data-tf="1Y">1Y</button>
+              <button class="tf-btn" data-tf="3Y">3Y</button>
+              <button class="tf-btn" data-tf="5Y">5Y</button>
+              <button class="tf-btn" data-tf="ALL">ALL</button>
+            </div>
+
+            <div class="chart-canvas-wrap main-chart-wrap"><canvas id="dailyCanvas"></canvas></div>
+            <div class="chart-hover-readout" id="daily-hover"></div>
+            <div class="mini-kpi-grid" id="daily-kpis"></div>
+          </div>
+
+          <div class="card" id="assetRiskCard">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Risk &amp; Volatility <button type="button" class="info-btn" data-tip-title="Asset Risk &amp; Volatility" data-tip="Sortino: return per unit of downside (bad) swings — higher is better. Ann. Vol: average yearly price swing. GARCH Vol: next-day volatility forecast vs. history (Calm / Normal / Elevated / Storm). Current DD: how far below the period peak today's price sits. Worst 1D: single biggest daily drop. 95% CVaR: average drop on the worst 5% of days. Flat cash funds show 'Low-vol cash'." aria-label="About Asset Risk">i</button></h2>
+                <p class="card-sub" id="assetRiskSub">Selected timeframe risk metrics &amp; GARCH(1,1) regime</p>
+              </div>
+              <span class="badge badge-neutral" id="assetRiskRegime">—</span>
+            </div>
+            <div class="risk-kpi-grid" id="assetRiskKpis"></div>
+            <div class="risk-note" id="assetRiskNote"></div>
+          </div>
+        </div>
+
+        <!-- Watchlist Panel -->
+        <div class="markets-list-col">
+          <div class="watchlist-toolbar">
+            <div class="search-wrap">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></svg>
+              <input type="text" id="watchlistSearch" placeholder="Search ticker or name..." autocomplete="off" />
+            </div>
+            <button class="btn btn-primary btn-sm" id="openAddAssetBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+              <span>Track</span>
+            </button>
+          </div>
+          <div class="cat-pills" id="cat-pills"></div>
+          <div id="prices-watchlist"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native Mobile Bottom Tab Navigation -->
+  <nav class="bottom-nav" aria-label="Mobile navigation">
+    <button class="bnav-btn active" data-nav="ledger">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+      <span>Portfolio</span>
+    </button>
+    <button class="bnav-btn" data-nav="prices">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+      <span>Markets</span>
+    </button>
+    <button class="bnav-btn" data-nav="chat">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Copilot</span>
+    </button>
+  </nav>
+
+  <!-- Add / Edit Holding Modal -->
+  <div class="modal-backdrop" id="holdingModal" role="dialog" aria-modal="true" aria-labelledby="holdingModalTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 class="card-title" id="holdingModalTitle">Add Holding</h3>
+        <button class="icon-btn icon-btn-sm" id="closeHoldingModalBtn" aria-label="Close">✕</button>
+      </div>
+      <input type="hidden" id="hId" value="" />
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="fld-group"><label class="fld" for="hSleeve">Sleeve</label>
+          <select id="hSleeve">
+            <option value="cash_idr">IDR Cash / Deposito</option>
+            <option value="fx_reserve">FX Reserve (Multi-Currency)</option>
+            <option value="gold_bars">Gold (Antam / Physical / Digital)</option>
+            <option value="rdpu">RDPU (Money Market)</option>
+            <option value="corp_rdpt">RDPT (Fixed Income)</option>
+            <option value="gov_bonds">Gov Bonds (SBN / ORI / FR)</option>
+            <option value="idx_equity">IDX Stocks</option>
+            <option value="us_equity">US / Global ETFs</option>
+          </select>
+        </div>
+        <div class="fld-group"><label class="fld" for="hSymbol">Symbol</label><input type="text" id="hSymbol" placeholder="e.g. BBCA.JK, RD205, SGD" /></div>
+        <div class="fld-group"><label class="fld" for="hName">Display Name</label><input type="text" id="hName" placeholder="e.g. Bank Central Asia" /></div>
+        <div class="fld-group"><label class="fld" for="hPlatform">Platform</label><input type="text" id="hPlatform" value="Bareksa" /></div>
+        <div class="fld-group"><label class="fld" for="hQty">Quantity</label><input type="number" id="hQty" value="1000" step="any" min="0" /></div>
+        <div class="fld-group"><label class="fld" for="hUnit">Unit Type</label>
+          <select id="hUnit">
+            <option value="idr">Direct IDR Value</option>
+            <option value="sgd">SGD Amount</option>
+            <option value="usd">USD Amount</option>
+            <option value="eur">EUR Amount (auto ECB FX)</option>
+            <option value="aud">AUD Amount (auto ECB FX)</option>
+            <option value="jpy">JPY Amount (auto ECB FX)</option>
+            <option value="gbp">GBP Amount (auto ECB FX)</option>
+            <option value="chf">CHF Amount (auto ECB FX)</option>
+            <option value="myr">MYR Amount (auto ECB FX)</option>
+            <option value="cny">CNY Amount (auto ECB FX)</option>
+            <option value="hkd">HKD Amount (auto ECB FX)</option>
+            <option value="unit">Mutual Fund Units</option>
+            <option value="gram">Grams (Gold)</option>
+            <option value="lot">IDX Lots (100 shares)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="fld-group" style="margin-bottom:0;">
+          <label class="fld" for="hCost" id="hCostLabel">Average Buy Price per Unit (IDR, optional)</label>
+          <input type="number" id="hCost" value="0" min="0" step="any" />
+        </div>
+        <div class="fld-group" style="margin-bottom:0;">
+          <label class="fld" for="hManualPrice">Manual Price Override (IDR, optional)</label>
+          <input type="number" id="hManualPrice" placeholder="Auto market price" min="0" step="any" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelHoldingModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveHoldingBtn">Save Holding</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Asset to Watchlist Modal -->
+  <div class="modal-backdrop" id="addAssetModal" role="dialog" aria-modal="true" aria-labelledby="addAssetModalTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title" id="addAssetModalTitle">Track New Asset</h3>
+          <p class="card-sub">Free Frankfurter ECB, Yahoo Finance &amp; Bareksa feeds</p>
+        </div>
+        <button class="icon-btn icon-btn-sm" id="closeAddAssetModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="fld-group">
+        <label class="fld" for="addAssetCat">Category</label>
+        <select id="addAssetCat">
+          <option value="idx_stocks">IDX Stocks (.JK auto-appended)</option>
+          <option value="forex">Forex (vs IDR)</option>
+          <option value="gold">Gold Price / ETF</option>
+          <option value="rdpu">RDPU (Money Market)</option>
+          <option value="corp_rdpt">RDPT (Fixed Income / SBN)</option>
+          <option value="us_etfs">US / Global ETF</option>
+        </select>
+      </div>
+      <div class="fld-group">
+        <label class="fld" for="addAssetSym">Ticker / Fund Code</label>
+        <input type="text" id="addAssetSym" placeholder="e.g. TLKM, ASII, UNVR (.JK auto)" />
+      </div>
+      <div class="fld-group" style="margin-bottom:14px;">
+        <label class="fld" for="addAssetName">Display Name (optional)</label>
+        <input type="text" id="addAssetName" placeholder="Auto-filled from source if blank" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelAddAssetModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="addAssetBtn">Fetch &amp; Track</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reusable Confirm Modal -->
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card" style="width:min(380px,100%);">
+      <h3 class="card-title" id="confirmTitle" style="margin-bottom:6px;">Confirm Action</h3>
+      <p class="card-sub" id="confirmMessage" style="margin-bottom:18px;font-size:13.5px;line-height:1.45;"></p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="confirmCancelBtn">Cancel</button>
+        <button class="btn btn-danger-solid" id="confirmOkBtn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Target Mix Editor Modal -->
+  <div class="modal-backdrop" id="targetModal" role="dialog" aria-modal="true" aria-labelledby="targetModalTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title" id="targetModalTitle">Edit Target Mix</h3>
+          <p class="card-sub">Adjust sleeve target percentages (auto-normalized to 100%)</p>
+        </div>
+        <button class="icon-btn icon-btn-sm" id="closeTargetModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div id="targetInputsWrap" class="grid-2" style="margin-bottom:12px;"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;font-size:13px;">
+        <span>Total: <strong id="targetTotalPct">100.0%</strong></span>
+        <button type="button" class="btn btn-secondary btn-sm" id="normalizeTargetsBtn">Normalize to 100%</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelTargetModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveTargetsBtn">Save Target Mix</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log Transaction Modal -->
+  <div class="modal-backdrop" id="txModal" role="dialog" aria-modal="true" aria-labelledby="txModalTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 class="card-title" id="txModalTitle">Log Transaction</h3>
+        <button class="icon-btn icon-btn-sm" id="closeTxModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="fld-group"><label class="fld" for="txDate">Date</label><input type="date" id="txDate" /></div>
+        <div class="fld-group"><label class="fld" for="txType">Type</label>
+          <select id="txType">
+            <option value="DEPOSIT">Deposit (cash in)</option>
+            <option value="WITHDRAW">Withdraw (cash out)</option>
+            <option value="BUY">Buy Asset</option>
+            <option value="SELL">Sell Asset</option>
+            <option value="DIVIDEND">Dividend / Coupon</option>
+          </select>
+        </div>
+        <div class="fld-group"><label class="fld" for="txSleeve">Sleeve</label>
+          <select id="txSleeve">
+            <option value="cash_idr">IDR Cash / Deposito</option>
+            <option value="fx_reserve">FX Reserve</option>
+            <option value="gold_bars">Gold (Antam / Physical / Digital)</option>
+            <option value="rdpu">RDPU (Money Market)</option>
+            <option value="corp_rdpt">RDPT (Fixed Income)</option>
+            <option value="gov_bonds">Gov Bonds (SBN / ORI / FR)</option>
+            <option value="idx_equity">IDX Stocks</option>
+            <option value="us_equity">US / Global ETFs</option>
+          </select>
+        </div>
+        <div class="fld-group"><label class="fld" for="txSymbol">Symbol (optional)</label><input type="text" id="txSymbol" placeholder="e.g. BBCA.JK, SGD" /></div>
+        <div class="fld-group"><label class="fld" for="txAmount">Amount (IDR)</label><input type="number" id="txAmount" min="0" step="any" placeholder="e.g. 10000000" /></div>
+        <div class="fld-group"><label class="fld" for="txFee">Fee / Spread (IDR)</label><input type="number" id="txFee" min="0" step="any" value="0" /></div>
+      </div>
+      <div class="fld-group" style="margin-bottom:14px;"><label class="fld" for="txNotes">Notes (optional)</label><input type="text" id="txNotes" placeholder="e.g. Monthly top-up, dividend payout" /></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelTxModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveTxBtn">Save Transaction</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Copilot Settings Modal -->
+  <div class="modal-backdrop" id="copilotSettingsModal" role="dialog" aria-modal="true" aria-labelledby="copilotSettingsTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title" id="copilotSettingsTitle">Copilot Model &amp; Key</h3>
+          <p class="card-sub">Saved securely in SQLite; takes effect immediately without restart</p>
+        </div>
+        <button class="icon-btn icon-btn-sm" id="closeCopilotSettingsBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="fld-group">
+        <label class="fld" for="llmProvider">Provider</label>
+        <select id="llmProvider">
+          <option value="openrouter">OpenRouter</option>
+          <option value="openai">OpenAI (or Compatible Base URL)</option>
+          <option value="gemini">Google Gemini</option>
+        </select>
+      </div>
+      <div class="fld-group">
+        <label class="fld" for="llmModel">Model ID</label>
+        <input type="text" id="llmModel" placeholder="e.g. deepseek/deepseek-v4-flash" />
+      </div>
+      <div class="fld-group" id="llmBaseUrlGroup" style="display:none;">
+        <label class="fld" for="llmBaseUrl">Base URL Override (optional)</label>
+        <input type="text" id="llmBaseUrl" placeholder="e.g. https://api.openai.com/v1" autocomplete="off" />
+      </div>
+      <div class="fld-group">
+        <label class="fld" for="llmApiKey">API Key <span class="muted" id="llmKeyHint" style="font-weight:500;"></span></label>
+        <input type="password" id="llmApiKey" placeholder="Leave blank to keep existing key" autocomplete="off" />
+      </div>
+      <label class="switch-label" style="margin-bottom:16px;">
+        <input type="checkbox" id="llmClearKey" />
+        <span class="switch-ui"></span>
+        <span>Clear saved API key</span>
+      </label>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelCopilotSettingsBtn">Cancel</button>
+        <button class="btn btn-primary" id="saveCopilotSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="infoPopover" class="info-popover" role="tooltip" aria-hidden="true">
+    <div class="info-pop-head">
+      <strong id="infoPopTitle"></strong>
+      <button type="button" class="info-pop-close" id="infoPopClose" aria-label="Close tooltip">✕</button>
+    </div>
+    <p id="infoPopBody"></p>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/charts.js?v=23"></script>
+  <script src="/static/app.js?v=23"></script>
+</body>
+</html>

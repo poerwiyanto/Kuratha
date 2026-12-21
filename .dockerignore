@@ -1,0 +1,14 @@
+.git/
+.venv/
+.opencode/
+.playwright-mcp/
+__pycache__/
+*.pyc
+.env
+data/portfolio.db*
+data/.session_secret
+data/cache/.pipeline.lock
+data/cache/wind_tunnel/
+tests/
+e2e-*.png
+*.pdf

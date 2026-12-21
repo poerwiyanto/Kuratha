@@ -1,0 +1,42 @@
+services:
+  robo-advisor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: robo-advisor:latest
+    container_name: robo-advisor-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment:
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      APP_USERNAME: ${APP_USERNAME:-admin}
+      APP_PASSWORD: ${APP_PASSWORD:-changeme}
+      APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      TZ: ${TZ:-Asia/Jakarta}
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+    networks:
+      - shared-network
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.robo-advisor.rule=Host(`${APP_DOMAIN:-robo.srv888177.hstgr.cloud}`)
+      - traefik.http.routers.robo-advisor.entrypoints=web,websecure
+      - traefik.http.routers.robo-advisor.tls=true
+      - traefik.http.routers.robo-advisor.tls.certresolver=mytlschallenge
+      - traefik.http.services.robo-advisor.loadbalancer.server.port=8000
+      - traefik.http.middlewares.robo-advisor.headers.SSLRedirect=true
+      - traefik.http.middlewares.robo-advisor.headers.STSSeconds=315360000
+      - traefik.http.middlewares.robo-advisor.headers.browserXSSFilter=true
+      - traefik.http.middlewares.robo-advisor.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.robo-advisor.headers.forceSTSHeader=true
+      - traefik.http.middlewares.robo-advisor.headers.SSLHost=${ROOT_DOMAIN:-srv888177.hstgr.cloud}
+      - traefik.http.middlewares.robo-advisor.headers.STSIncludeSubdomains=true
+      - traefik.http.middlewares.robo-advisor.headers.STSPreload=true
+      - traefik.http.routers.robo-advisor.middlewares=robo-advisor@docker
+
+networks:
+  shared-network:
+    external: true
