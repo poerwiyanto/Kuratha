@@ -1,4 +1,4 @@
-"""Thin FastAPI application factory for KoiFlow (Daily Prices + AI Portfolio Copilot)."""
+"""Thin FastAPI application factory for Kuratha (Daily Prices + AI Portfolio Copilot)."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def create_app(
         if task:
             task.cancel()
 
-    app = FastAPI(title="KoiFlow", lifespan=lifespan)
+    app = FastAPI(title="Kuratha", lifespan=lifespan)
     app.state.ctx = ctx
 
     STATIC_DIR.mkdir(parents=True, exist_ok=True)

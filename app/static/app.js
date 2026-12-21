@@ -1,4 +1,4 @@
-/* KoiFlow — Mobile-First PWA Controller */
+/* Kuratha — Mobile-First PWA Controller */
 
 let CURR = (() => {
   try {
@@ -810,7 +810,7 @@ function renderWelcomeState(feed) {
   const wrap = document.createElement('div');
   wrap.className = 'welcome-card';
   wrap.innerHTML = `
-    <img src="/static/icons/icon-192.png?v=2" alt="KoiFlow" class="welcome-icon" />
+    <img src="/static/icons/icon-192.png?v=3" alt="Kuratha" class="welcome-icon" />
     <h2>Portfolio Copilot</h2>
     <p>Run real historical backtests (1998, 2008, 2010–2026), dual-engine Monte Carlo forecasts, correlation checks, and update holdings using your exact bank rates.</p>
     <div class="prompt-grid">
@@ -1130,7 +1130,7 @@ function initPwa() {
     DEFERRED_INSTALL_PROMPT = null;
     document.getElementById('installAppBtn').style.display = 'none';
     document.getElementById('iosInstallBanner').style.display = 'none';
-    showToast('KoiFlow installed!');
+    showToast('Kuratha installed!');
   });
 
   document.getElementById('installAppBtn').addEventListener('click', async () => {
@@ -1293,7 +1293,7 @@ function wireEvents() {
   document.getElementById('logoutBtn').addEventListener('click', async () => {
     const ok = await confirmAction({
       title: 'Sign Out',
-      message: 'Sign out of KoiFlow on this device?',
+      message: 'Sign out of Kuratha on this device?',
       okLabel: 'Sign Out',
       danger: false
     });

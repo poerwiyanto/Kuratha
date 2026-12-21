@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent SQLite schema & migration script for KoiFlow.
+"""Idempotent SQLite schema & migration script for Kuratha.
 
 Creates a fresh database (or safely migrates an existing one) with all required
 tables, columns, and non-sensitive default settings — without shipping any user
@@ -82,7 +82,7 @@ def migrate(db_path: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Initialize or migrate KoiFlow SQLite database.")
+    parser = argparse.ArgumentParser(description="Initialize or migrate Kuratha SQLite database.")
     parser.add_argument(
         "--db",
         type=Path,

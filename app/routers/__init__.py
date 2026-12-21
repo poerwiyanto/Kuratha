@@ -1,1 +1,1 @@
-"""Modular FastAPI routers for KoiFlow."""
+"""Modular FastAPI routers for Kuratha."""

@@ -1,6 +1,40 @@
-# KoiFlow
+<p align="center">
+  <img src="app/static/icons/icon-192.png" alt="Kuratha logo" width="88" height="88" style="border-radius: 20px;" />
+</p>
 
-Personal multi-asset portfolio tracker, daily Indonesian & global market dashboard, quantitative risk analyzer, and AI portfolio copilot — built as a mobile-first installable PWA.
+<h1 align="center">Kuratha</h1>
+
+<p align="center">
+  <strong>Calm, multi-asset wealth tracking built for Indonesian &amp; global investors.</strong><br/>
+  Track holdings across 8 asset sleeves, monitor daily prices &amp; quantitative risk, and chat with an AI portfolio copilot — all in an installable mobile-first PWA.
+</p>
+
+<p align="center">
+  <em>Kura</em> (tortoise: steady compounding) + <em>Artha</em> (wealth).
+</p>
+
+---
+
+## Product Tour
+
+Below is a **sample Rp 10M portfolio** showing Kuratha across its three core views.
+
+### Portfolio — Net Worth, Base-100 NAV & Drift
+Monitor total wealth in `IDR` or any FX currency tracked in **Markets → Forex**, track unitized daily performance locked at `NAV = 100`, and inspect allocation mix & drift against your target weights at a glance.
+
+![Kuratha Portfolio view showing sample Rp 10M portfolio, Base-100 NAV chart, Allocation Mix, and Drift vs Target](docs/screenshots/portfolio.png)
+
+### Markets — Daily Prices & Quantitative Risk
+Explore daily historical series for Indonesian & global assets (Forex vs IDR, Antam Gold vs global spot, IDX stocks, RDPU, RDPT/SBN bond funds, and US ETFs) paired with period extremes and GARCH(1,1) Student-t risk analytics.
+
+![Kuratha Markets view showing Antam Gold vs global spot, period metrics, GARCH risk panel, and watchlist](docs/screenshots/markets.png)
+
+### Copilot — AI Portfolio Analyst with Real Tools
+Ask questions in plain language and get structured comparisons grounded in 10 deterministic quant & portfolio tools — including historical stress tests, Monte Carlo forecasts, risk attribution, and monthly top-up planning.
+
+![Kuratha Copilot view showing tool-backed portfolio review table and Rp 1M top-up plan](docs/screenshots/copilot.png)
+
+---
 
 ## Features
 - **8 Universal Asset Sleeves:** IDR Cash / Deposito, FX Reserve (Multi-Currency), Gold (Antam / Physical / Digital), RDPU (Money Market), RDPT (Fixed Income), Gov Bonds (SBN / ORI / FR), IDX Stocks, and US / Global ETFs.
@@ -34,7 +68,3 @@ Personal multi-asset portfolio tracker, daily Indonesian & global market dashboa
    ```bash
    python3 -m unittest discover -s tests -v
    ```
-
-## Security Notes
-- Never commit `.env`, `data/portfolio.db*`, or `data/.session_secret` (all excluded by `.gitignore`).
-- JSON portfolio exports (`/api/v1/export`) automatically strip any saved LLM API key.

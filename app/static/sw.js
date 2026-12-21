@@ -1,18 +1,18 @@
-/* KoiFlow Service Worker — versioned app shell cache, strict network-only API */
+/* Kuratha Service Worker — versioned app shell cache, strict network-only API */
 
-const CACHE_VERSION = 'kf-shell-v23';
+const CACHE_VERSION = 'kt-shell-v24';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
-  '/static/app.css?v=23',
-  '/static/charts.js?v=23',
-  '/static/app.js?v=23',
-  '/static/icons/icon-192.png?v=2',
-  '/static/icons/icon-512.png?v=2',
-  '/static/icons/icon-maskable-512.png?v=2',
-  '/static/icons/apple-touch-icon.png?v=2',
-  '/static/icons/favicon-32.png?v=2',
-  '/static/icons/favicon.svg?v=2'
+  '/static/app.css?v=24',
+  '/static/charts.js?v=24',
+  '/static/app.js?v=24',
+  '/static/icons/icon-192.png?v=3',
+  '/static/icons/icon-512.png?v=3',
+  '/static/icons/icon-maskable-512.png?v=3',
+  '/static/icons/apple-touch-icon.png?v=3',
+  '/static/icons/favicon-32.png?v=3',
+  '/static/icons/favicon.svg?v=3'
 ];
 
 self.addEventListener('install', (event) => {
