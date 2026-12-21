@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <em>Kura</em> (tortoise: steady compounding) + <em>Artha</em> (wealth).
+  <em>Kura</em> (tortoise: steady compounding) + <em>Artha</em> (wealth).<br/>
+  Fully built using <strong>Antigravity</strong> and <strong>Gemini</strong> models.
 </p>
 
 ---
