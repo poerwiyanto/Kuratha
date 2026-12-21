@@ -59,7 +59,9 @@ def create_app(
                     await asyncio.to_thread(run_pipeline)
                     state.reload()
                     if db.get_nav_state().get("locked"):
-                        snap = compute_portfolio_snapshot(db, state.policy, state.daily_idr)
+                        snap = compute_portfolio_snapshot(
+                            db, state.policy, state.daily_idr, watchlist=state.watchlist
+                        )
                         db.record_nav_snapshot(snap["as_of_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]))
             except asyncio.CancelledError:
                 break

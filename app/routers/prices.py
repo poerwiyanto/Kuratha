@@ -17,7 +17,11 @@ from src.ingestion.pipeline import (
     remove_watchlist_symbol,
     run_pipeline,
 )
-from src.portfolio.core import convert_daily_frame_to_currency, get_fx_rates_map
+from src.portfolio.core import (
+    compute_portfolio_snapshot,
+    convert_daily_frame_to_currency,
+    get_fx_rates_map,
+)
 from src.quant.risk import compute_series_risk_metrics
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -197,4 +201,15 @@ async def api_refresh_data(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]
     async with ctx.refresh_lock:
         aud = await asyncio.to_thread(run_pipeline)
         ctx.state.reload()
-        return {"ok": True, "daily_end": aud["daily_range"]["end"]}
+        nav_updated = False
+        if ctx.db.get_nav_state().get("locked"):
+            snap = compute_portfolio_snapshot(
+                ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist
+            )
+            ctx.db.record_nav_snapshot(
+                snap["as_of_date"],
+                float(snap["total_market_idr"]),
+                float(snap["sgdidr_rate"]),
+            )
+            nav_updated = True
+        return {"ok": True, "daily_end": aud["daily_range"]["end"], "nav_updated": nav_updated}
