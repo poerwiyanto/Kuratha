@@ -5,6 +5,15 @@
 <h1 align="center">Kuratha</h1>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/PWA-Installable-2563EB?style=flat-square" alt="Installable PWA" />
+  <img src="https://img.shields.io/github/last-commit/poerwiyanto/Kuratha?style=flat-square" alt="Last commit" />
+  <img src="https://img.shields.io/github/repo-size/poerwiyanto/Kuratha?style=flat-square" alt="Repo size" />
+  <img src="https://img.shields.io/badge/Built%20with-Antigravity%20%26%20Gemini-0f766e?style=flat-square" alt="Built with Antigravity and Gemini" />
+</p>
+
+<p align="center">
   <strong>Calm, multi-asset wealth tracking built for Indonesian &amp; global investors.</strong><br/>
   Track holdings across 8 asset sleeves, monitor daily prices &amp; quantitative risk, and chat with an AI portfolio copilot — all in an installable mobile-first PWA.
 </p>
