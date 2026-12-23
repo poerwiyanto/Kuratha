@@ -546,6 +546,7 @@ function renderPortfolioLedger() {
     tbody.innerHTML = s.holdings.map(h => {
       const val = fmtIdrInCurr(h.market_value_idr, CURR);
       const qtyNum = Number(h.quantity);
+      const qtyStr = qtyNum.toLocaleString(undefined, { maximumFractionDigits: 8 });
       const unitLbl = h.unit_type === 'share' ? (qtyNum === 1 ? 'share' : 'shares') : (h.unit_type === 'unit' ? (qtyNum === 1 ? 'unit' : 'units') : h.unit_type);
       const pnlPct = Number(h.unrealized_pnl_pct || 0);
       const pnlHtml = Math.abs(pnlPct) >= 0.05
@@ -557,11 +558,11 @@ function renderPortfolioLedger() {
             <span class="legend-dot" style="background:${SLEEVE_COLORS[h.sleeve] || '#2563eb'};"></span>
             <div style="min-width:0;">
               <strong>${escHtml(h.name)}</strong>
-              <div class="holding-meta">${escHtml(h.platform)} · ${escHtml(h.symbol)}<span class="qty-inline"> · ${qtyNum.toLocaleString()} ${escHtml(unitLbl)}</span></div>
+              <div class="holding-meta">${escHtml(h.platform)} · ${escHtml(h.symbol)}<span class="qty-inline"> · ${qtyStr} ${escHtml(unitLbl)}</span></div>
             </div>
           </div>
         </td>
-        <td class="num col-qty">${qtyNum.toLocaleString()} <span class="muted" style="font-size:11px;">${escHtml(unitLbl)}</span></td>
+        <td class="num col-qty">${qtyStr} <span class="muted" style="font-size:11px;">${escHtml(unitLbl)}</span></td>
         <td class="num"><strong>${val}</strong>${pnlHtml}</td>
         <td class="num">
           <div class="row-actions">
@@ -834,7 +835,7 @@ function updateCostHint() {
   } else if (unit === 'unit') {
     qtyLbl.textContent = 'Units (UP)';
     costLbl.textContent = 'Average Buy NAV per Unit (IDR, optional)';
-    hint.textContent = 'Recommended for RDPU/RDPT funds — live daily NAV updates your value automatically.';
+    hint.textContent = 'Recommended for RDPU/RDPT funds — decimals supported (e.g. 1234.5678). Live daily NAV updates your value automatically.';
   } else if (unit === 'gram') {
     qtyLbl.textContent = 'Grams';
     costLbl.textContent = 'Average Buy Price per Gram (IDR, optional)';

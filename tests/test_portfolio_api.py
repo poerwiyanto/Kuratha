@@ -174,6 +174,19 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     self.assertEqual(lot_stk.status_code, 200)
                     self.assertEqual(lot_stk.json()["unit_type"], "share")
                     self.assertEqual(lot_stk.json()["quantity"], 200.0)
+                    # Decimal precision preserved for fractional shares & mutual fund units
+                    dec_stk = client.post("/api/v1/holdings", json={
+                        "sleeve": "us_equity", "symbol": "VOO", "name": "VOO Fractional",
+                        "quantity": 1.234567, "unit_type": "share", "avg_cost_idr": 10_000_000.25
+                    })
+                    self.assertEqual(dec_stk.status_code, 200)
+                    self.assertAlmostEqual(dec_stk.json()["quantity"], 1.234567, places=6)
+                    dec_unit = client.post("/api/v1/holdings", json={
+                        "sleeve": "rdpu", "symbol": "RD205", "name": "Batavia RDPU",
+                        "quantity": 1234.5678, "unit_type": "unit", "avg_cost_idr": 1941.25
+                    })
+                    self.assertEqual(dec_unit.status_code, 200)
+                    self.assertAlmostEqual(dec_unit.json()["quantity"], 1234.5678, places=4)
                     self.assertIn("sgd", snap["fx_breakdown"])
                     self.assertIn("usd", snap["fx_breakdown"])
                     rk = client.get("/api/v1/portfolio/risk").json()

@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=26" />
+  <link rel="stylesheet" href="/static/app.css?v=27" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -424,7 +424,7 @@
         <div class="fld-group"><label class="fld" for="hSymbol">Symbol</label><input type="text" id="hSymbol" placeholder="e.g. BBCA.JK, RD205, SGD" /></div>
         <div class="fld-group"><label class="fld" for="hName">Display Name</label><input type="text" id="hName" placeholder="e.g. Bank Central Asia" /></div>
         <div class="fld-group"><label class="fld" for="hPlatform">Platform</label><input type="text" id="hPlatform" value="Bareksa" /></div>
-        <div class="fld-group"><label class="fld" for="hQty" id="hQtyLabel">Shares</label><input type="number" id="hQty" value="100" step="any" min="0" /></div>
+        <div class="fld-group"><label class="fld" for="hQty" id="hQtyLabel">Shares</label><input type="number" id="hQty" value="100" step="any" min="0" inputmode="decimal" /></div>
         <div class="fld-group"><label class="fld" for="hUnit">Unit Type</label>
           <select id="hUnit">
             <option value="share">Shares</option>
@@ -448,11 +448,11 @@
       <div class="grid-2" style="margin-bottom:14px;">
         <div class="fld-group" style="margin-bottom:0;">
           <label class="fld" for="hCost" id="hCostLabel">Average Buy Price per Unit (IDR, optional)</label>
-          <input type="number" id="hCost" value="0" min="0" step="any" />
+          <input type="number" id="hCost" value="0" min="0" step="any" inputmode="decimal" />
         </div>
         <div class="fld-group" style="margin-bottom:0;">
           <label class="fld" for="hManualPrice">Manual Price Override (IDR, optional)</label>
-          <input type="number" id="hManualPrice" placeholder="Auto market price" min="0" step="any" />
+          <input type="number" id="hManualPrice" placeholder="Auto market price" min="0" step="any" inputmode="decimal" />
         </div>
       </div>
       <div class="modal-actions">
@@ -625,7 +625,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=26"></script>
-  <script src="/static/app.js?v=26"></script>
+  <script src="/static/charts.js?v=27"></script>
+  <script src="/static/app.js?v=27"></script>
 </body>
 </html>
