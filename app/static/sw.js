@@ -1,12 +1,12 @@
 /* Kuratha Service Worker — versioned app shell cache, strict network-only API */
 
-const CACHE_VERSION = 'kt-shell-v24';
+const CACHE_VERSION = 'kt-shell-v25';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
-  '/static/app.css?v=24',
-  '/static/charts.js?v=24',
-  '/static/app.js?v=24',
+  '/static/app.css?v=25',
+  '/static/charts.js?v=25',
+  '/static/app.js?v=25',
   '/static/icons/icon-192.png?v=3',
   '/static/icons/icon-512.png?v=3',
   '/static/icons/icon-maskable-512.png?v=3',

@@ -1310,7 +1310,7 @@ function wireEvents() {
   };
   chatInput.addEventListener('input', autoResize);
   chatInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       document.getElementById('chatSendBtn').click();
     }
