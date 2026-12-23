@@ -161,6 +161,19 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     snap = client.get("/api/v1/portfolio").json()["snapshot"]
                     pb = next(h for h in snap["holdings"] if h["symbol"] == "PRIVATE_BOND")
                     self.assertEqual(pb["market_value_idr"], 20_000_000.0)
+                    # Stocks/ETFs enforce per-share unit_type (reject 'idr', normalize legacy 'lot' -> 'share')
+                    bad_stk = client.post("/api/v1/holdings", json={
+                        "sleeve": "us_equity", "symbol": "VOO", "name": "VOO Amount",
+                        "quantity": 10_000_000, "unit_type": "idr"
+                    })
+                    self.assertEqual(bad_stk.status_code, 400)
+                    lot_stk = client.post("/api/v1/holdings", json={
+                        "sleeve": "idx_equity", "symbol": "BMRI.JK", "name": "Bank Mandiri",
+                        "quantity": 2, "unit_type": "lot"
+                    })
+                    self.assertEqual(lot_stk.status_code, 200)
+                    self.assertEqual(lot_stk.json()["unit_type"], "share")
+                    self.assertEqual(lot_stk.json()["quantity"], 200.0)
                     self.assertIn("sgd", snap["fx_breakdown"])
                     self.assertIn("usd", snap["fx_breakdown"])
                     rk = client.get("/api/v1/portfolio/risk").json()

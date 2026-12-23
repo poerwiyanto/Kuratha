@@ -185,7 +185,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "holding": {
                         "type": "object",
-                        "description": "For add_holding/update_holding: {id?, sleeve, symbol, name, platform, quantity, unit_type (idr/sgd/usd/eur/aud/jpy/gbp/chf/myr/cny/hkd/gram/unit/lot), avg_cost_idr?, manual_price_idr?, notes?}.",
+                        "description": "For add_holding/update_holding: {id?, sleeve, symbol, name, platform, quantity, unit_type (share/unit/gram/idr/sgd/usd/eur/aud/jpy/gbp/chf/myr/cny/hkd), avg_cost_idr?, manual_price_idr?, notes?}. Stocks/ETFs (idx_equity, us_equity) MUST use unit_type='share' (convert IDX lots via lots * 100). Prefer unit_type='unit' for RDPU/RDPT funds.",
                     },
                     "holding_id": {"type": "integer", "description": "For delete_holding."},
                     "target_weights": {"type": "object", "description": "For set_target_weights: map of sleeve -> decimal weight (e.g. {'fx_reserve':0.25, 'gold_bars':0.25, ...})."},

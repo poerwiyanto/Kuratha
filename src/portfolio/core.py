@@ -216,6 +216,14 @@ class PortfolioDB:
         name = str(payload.get("name", "")).strip() or symbol
         platform = str(payload.get("platform", "")).strip() or "Manual"
         unit_type = str(payload.get("unit_type", "idr")).strip().lower()
+        if unit_type == "lot":
+            unit_type = "share"
+            qty = qty * 100.0
+        if sleeve in ("idx_equity", "us_equity") and unit_type != "share":
+            raise ValueError(
+                "Stocks and ETFs must be entered per share (unit_type='share'). "
+                "For IDX lots, enter shares = lots × 100."
+            )
         avg_cost = float(payload.get("avg_cost_idr") or 0.0)
         manual_px = float(payload["manual_price_idr"]) if payload.get("manual_price_idr") is not None else None
         notes = str(payload.get("notes") or "")
@@ -262,6 +270,8 @@ class PortfolioDB:
         rd205 = _safe_pos_float(latest_prices.get("rdpu_rd205"), 1941.0)
         rd1763 = _safe_pos_float(latest_prices.get("rdpt_corp_rd1763"), 3520.0)
         bbca = _safe_pos_float(latest_prices.get("BBCA.JK"), 7500.0)
+        voo_px = _safe_pos_float(latest_prices.get("VOO"), round(550.0 * usdidr, 0))
+        bbca_shares = max(100, round(55_000_000 / bbca / 100.0) * 100)
 
         samples = [
             {"sleeve": "fx_reserve", "symbol": "SGD", "name": "SGD Time Deposit", "platform": "Bank Deposito", "quantity": round(68_750_000 / sgdidr, 2), "unit_type": "sgd", "avg_cost_idr": sgdidr},
@@ -269,8 +279,8 @@ class PortfolioDB:
             {"sleeve": "gold_bars", "symbol": "GOLD_ANTAM", "name": "Antam Gold Bars", "platform": "Self-Custody", "quantity": round(137_500_000 / gold_g, 1), "unit_type": "gram", "avg_cost_idr": gold_g},
             {"sleeve": "rdpu", "symbol": "RD205", "name": "Batavia Dana Kas Maxima", "platform": "Bareksa", "quantity": round(27_500_000 / rd205, 2), "unit_type": "unit", "avg_cost_idr": rd205},
             {"sleeve": "corp_rdpt", "symbol": "RD1763", "name": "TRIM Dana Tetap 2", "platform": "Bareksa", "quantity": round(137_500_000 / rd1763, 2), "unit_type": "unit", "avg_cost_idr": rd1763},
-            {"sleeve": "idx_equity", "symbol": "BBCA.JK", "name": "Bank Central Asia (BBCA)", "platform": "Brokerage", "quantity": round(55_000_000 / (bbca * 100.0)), "unit_type": "lot", "avg_cost_idr": bbca},
-            {"sleeve": "us_equity", "symbol": "VOO", "name": "Vanguard S&P 500 ETF (VOO)", "platform": "Pluang", "quantity": 55_000_000.0, "unit_type": "idr", "avg_cost_idr": 1.0},
+            {"sleeve": "idx_equity", "symbol": "BBCA.JK", "name": "Bank Central Asia (BBCA)", "platform": "Brokerage", "quantity": float(bbca_shares), "unit_type": "share", "avg_cost_idr": bbca},
+            {"sleeve": "us_equity", "symbol": "VOO", "name": "Vanguard S&P 500 ETF (VOO)", "platform": "Pluang", "quantity": round(55_000_000 / voo_px, 4), "unit_type": "share", "avg_cost_idr": voo_px},
         ]
         with self._connect() as conn:
             conn.execute("DELETE FROM holdings")

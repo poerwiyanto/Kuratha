@@ -33,7 +33,7 @@ class TestCopilotAgent(unittest.TestCase):
             # Direct write: add holding + update target + update profile
             r_add, _, upd = ex.execute("update_portfolio", {
                 "action": "add_holding",
-                "holding": {"sleeve": "us_equity", "symbol": "VOO", "name": "Vanguard S&P 500", "platform": "Pluang", "quantity": 55_000_000, "unit_type": "idr"},
+                "holding": {"sleeve": "us_equity", "symbol": "VOO", "name": "Vanguard S&P 500", "platform": "Pluang", "quantity": 5.5, "unit_type": "share", "avg_cost_idr": 10_000_000},
             })
             self.assertTrue(upd)
             self.assertEqual(r_add["status"], "saved")

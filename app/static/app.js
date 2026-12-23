@@ -545,6 +545,8 @@ function renderPortfolioLedger() {
   } else {
     tbody.innerHTML = s.holdings.map(h => {
       const val = fmtIdrInCurr(h.market_value_idr, CURR);
+      const qtyNum = Number(h.quantity);
+      const unitLbl = h.unit_type === 'share' ? (qtyNum === 1 ? 'share' : 'shares') : (h.unit_type === 'unit' ? (qtyNum === 1 ? 'unit' : 'units') : h.unit_type);
       const pnlPct = Number(h.unrealized_pnl_pct || 0);
       const pnlHtml = Math.abs(pnlPct) >= 0.05
         ? `<div class="pnl-tag ${pnlPct >= 0 ? 'pnl-pos' : 'pnl-neg'}">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%</div>`
@@ -555,11 +557,11 @@ function renderPortfolioLedger() {
             <span class="legend-dot" style="background:${SLEEVE_COLORS[h.sleeve] || '#2563eb'};"></span>
             <div style="min-width:0;">
               <strong>${escHtml(h.name)}</strong>
-              <div class="holding-meta">${escHtml(h.platform)} · ${escHtml(h.symbol)}<span class="qty-inline"> · ${Number(h.quantity).toLocaleString()} ${escHtml(h.unit_type)}</span></div>
+              <div class="holding-meta">${escHtml(h.platform)} · ${escHtml(h.symbol)}<span class="qty-inline"> · ${qtyNum.toLocaleString()} ${escHtml(unitLbl)}</span></div>
             </div>
           </div>
         </td>
-        <td class="num col-qty">${Number(h.quantity).toLocaleString()} <span class="muted" style="font-size:11px;">${escHtml(h.unit_type)}</span></td>
+        <td class="num col-qty">${qtyNum.toLocaleString()} <span class="muted" style="font-size:11px;">${escHtml(unitLbl)}</span></td>
         <td class="num"><strong>${val}</strong>${pnlHtml}</td>
         <td class="num">
           <div class="row-actions">
@@ -771,30 +773,84 @@ async function openCopilotSettingsModal() {
   }
 }
 
+const SLEEVE_DEFAULT_UNIT = {
+  cash_idr: 'idr',
+  fx_reserve: 'sgd',
+  gold_bars: 'gram',
+  rdpu: 'unit',
+  corp_rdpt: 'unit',
+  gov_bonds: 'unit',
+  idx_equity: 'share',
+  us_equity: 'share'
+};
+
+function syncHoldingUnitForSleeve(forceDefault = false) {
+  const sleeve = document.getElementById('hSleeve').value;
+  const unitSel = document.getElementById('hUnit');
+  const isStock = sleeve === 'idx_equity' || sleeve === 'us_equity';
+  if (isStock) {
+    unitSel.value = 'share';
+    unitSel.disabled = true;
+  } else {
+    unitSel.disabled = false;
+    if (forceDefault && SLEEVE_DEFAULT_UNIT[sleeve]) {
+      unitSel.value = SLEEVE_DEFAULT_UNIT[sleeve];
+    }
+  }
+  updateCostHint();
+}
+
 function openHoldingModal(existing = null) {
   document.getElementById('holdingModalTitle').textContent = existing ? 'Edit Holding' : 'Add Holding';
   document.getElementById('hId').value = existing ? String(existing.id) : '';
-  document.getElementById('hSleeve').value = existing ? existing.sleeve : 'idx_equity';
+  const sleeve = existing ? existing.sleeve : 'idx_equity';
+  document.getElementById('hSleeve').value = sleeve;
   document.getElementById('hSymbol').value = existing ? existing.symbol : '';
   document.getElementById('hName').value = existing ? existing.name : '';
-  document.getElementById('hPlatform').value = existing ? existing.platform : 'Bareksa';
-  document.getElementById('hQty').value = existing ? existing.quantity : 1000;
-  document.getElementById('hUnit').value = existing ? existing.unit_type : 'idr';
+  document.getElementById('hPlatform').value = existing ? existing.platform : (sleeve === 'idx_equity' ? 'Brokerage' : 'Bareksa');
+  const isLegacyLot = existing && existing.unit_type === 'lot';
+  document.getElementById('hQty').value = existing ? (isLegacyLot ? existing.quantity * 100 : existing.quantity) : (sleeve === 'idx_equity' ? 100 : 1);
+  document.getElementById('hUnit').value = existing ? (isLegacyLot ? 'share' : existing.unit_type) : (SLEEVE_DEFAULT_UNIT[sleeve] || 'share');
   document.getElementById('hCost').value = existing ? existing.avg_cost_idr : 0;
   document.getElementById('hManualPrice').value = (existing && existing.manual_price_idr != null) ? existing.manual_price_idr : '';
-  updateCostHint();
+  syncHoldingUnitForSleeve(false);
   document.getElementById('holdingModal').classList.add('open');
 }
 
 function updateCostHint() {
+  const sleeve = document.getElementById('hSleeve').value;
   const unit = document.getElementById('hUnit').value;
+  const qtyLbl = document.getElementById('hQtyLabel');
+  const costLbl = document.getElementById('hCostLabel');
+  const hint = document.getElementById('hUnitHint');
   const fxUnits = ['sgd', 'usd', 'eur', 'aud', 'jpy', 'gbp', 'chf', 'myr', 'cny', 'hkd'];
-  if (unit === 'idr') {
-    document.getElementById('hCostLabel').textContent = 'Cost Multiplier (leave 0 for direct IDR face value)';
+
+  if (unit === 'share') {
+    qtyLbl.textContent = 'Shares';
+    costLbl.textContent = 'Average Buy Price per Share (IDR, optional)';
+    hint.textContent = sleeve === 'idx_equity'
+      ? 'Entered per share — 1 IDX lot = 100 shares (e.g. 5 lots = 500 shares).'
+      : 'Entered per share — fractional shares supported (e.g. 1.5). Add ticker in Markets → Track for live price.';
+  } else if (unit === 'unit') {
+    qtyLbl.textContent = 'Units (UP)';
+    costLbl.textContent = 'Average Buy NAV per Unit (IDR, optional)';
+    hint.textContent = 'Recommended for RDPU/RDPT funds — live daily NAV updates your value automatically.';
+  } else if (unit === 'gram') {
+    qtyLbl.textContent = 'Grams';
+    costLbl.textContent = 'Average Buy Price per Gram (IDR, optional)';
+    hint.textContent = 'Physical or digital gold tracked in grams against Antam IDR/gram price.';
+  } else if (unit === 'idr') {
+    qtyLbl.textContent = 'Amount (IDR)';
+    costLbl.textContent = 'Cost Multiplier (leave 0 for direct IDR face value)';
+    hint.textContent = 'Direct IDR amount — best for cash, deposits, or fixed-value retail bonds held to maturity.';
   } else if (fxUnits.includes(unit)) {
-    document.getElementById('hCostLabel').textContent = `Average Buy FX Rate (IDR per 1 ${unit.toUpperCase()}, optional)`;
+    qtyLbl.textContent = `Amount (${unit.toUpperCase()})`;
+    costLbl.textContent = `Average Buy FX Rate (IDR per 1 ${unit.toUpperCase()}, optional)`;
+    hint.textContent = `Valued daily using live ${unit.toUpperCase()}/IDR rate from Markets → Forex.`;
   } else {
-    document.getElementById('hCostLabel').textContent = 'Average Buy Price per Unit (IDR, optional)';
+    qtyLbl.textContent = 'Quantity';
+    costLbl.textContent = 'Average Buy Price per Unit (IDR, optional)';
+    hint.textContent = '';
   }
 }
 
@@ -1395,6 +1451,7 @@ function wireEvents() {
   document.getElementById('openAddHoldingBtn').addEventListener('click', () => openHoldingModal(null));
   document.getElementById('closeHoldingModalBtn').addEventListener('click', () => document.getElementById('holdingModal').classList.remove('open'));
   document.getElementById('cancelHoldingModalBtn').addEventListener('click', () => document.getElementById('holdingModal').classList.remove('open'));
+  document.getElementById('hSleeve').addEventListener('change', () => syncHoldingUnitForSleeve(true));
   document.getElementById('hUnit').addEventListener('change', updateCostHint);
   document.getElementById('saveHoldingBtn').addEventListener('click', async () => {
     const btn = document.getElementById('saveHoldingBtn');

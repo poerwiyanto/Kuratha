@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=25" />
+  <link rel="stylesheet" href="/static/app.css?v=26" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -424,9 +424,12 @@
         <div class="fld-group"><label class="fld" for="hSymbol">Symbol</label><input type="text" id="hSymbol" placeholder="e.g. BBCA.JK, RD205, SGD" /></div>
         <div class="fld-group"><label class="fld" for="hName">Display Name</label><input type="text" id="hName" placeholder="e.g. Bank Central Asia" /></div>
         <div class="fld-group"><label class="fld" for="hPlatform">Platform</label><input type="text" id="hPlatform" value="Bareksa" /></div>
-        <div class="fld-group"><label class="fld" for="hQty">Quantity</label><input type="number" id="hQty" value="1000" step="any" min="0" /></div>
+        <div class="fld-group"><label class="fld" for="hQty" id="hQtyLabel">Shares</label><input type="number" id="hQty" value="100" step="any" min="0" /></div>
         <div class="fld-group"><label class="fld" for="hUnit">Unit Type</label>
           <select id="hUnit">
+            <option value="share">Shares</option>
+            <option value="unit">Mutual Fund Units</option>
+            <option value="gram">Grams (Gold)</option>
             <option value="idr">Direct IDR Value</option>
             <option value="sgd">SGD Amount</option>
             <option value="usd">USD Amount</option>
@@ -438,12 +441,10 @@
             <option value="myr">MYR Amount (auto ECB FX)</option>
             <option value="cny">CNY Amount (auto ECB FX)</option>
             <option value="hkd">HKD Amount (auto ECB FX)</option>
-            <option value="unit">Mutual Fund Units</option>
-            <option value="gram">Grams (Gold)</option>
-            <option value="lot">IDX Lots (100 shares)</option>
           </select>
         </div>
       </div>
+      <div class="muted" id="hUnitHint" style="font-size:11.5px;margin:-4px 0 10px;"></div>
       <div class="grid-2" style="margin-bottom:14px;">
         <div class="fld-group" style="margin-bottom:0;">
           <label class="fld" for="hCost" id="hCostLabel">Average Buy Price per Unit (IDR, optional)</label>
@@ -624,7 +625,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=25"></script>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/charts.js?v=26"></script>
+  <script src="/static/app.js?v=26"></script>
 </body>
 </html>
