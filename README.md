@@ -40,7 +40,7 @@ Explore daily historical series for Indonesian & global assets (Forex vs IDR, An
 ![Kuratha Markets view showing Antam Gold vs global spot, period metrics, GARCH risk panel, and watchlist](docs/screenshots/markets.png)
 
 ### Copilot — AI Portfolio Analyst with Real Tools
-Ask questions in plain language and get structured comparisons grounded in 10 deterministic quant & portfolio tools — including historical stress tests, Monte Carlo forecasts, risk attribution, and monthly top-up planning.
+Ask questions in plain language and get structured comparisons, interactive hoverable charts, and collapsible reasoning traces grounded in 10 deterministic quant & portfolio tools (plus optional Brave Web Search) — including historical backtests, crisis stress tests, Monte Carlo forecasts, risk attribution, and monthly top-up planning.
 
 ![Kuratha Copilot view showing tool-backed portfolio review table and Rp 1M top-up plan](docs/screenshots/copilot.png)
 
@@ -48,11 +48,12 @@ Ask questions in plain language and get structured comparisons grounded in 10 de
 
 ## Features
 - **8 Universal Asset Sleeves:** IDR Cash / Deposito, FX Reserve (Multi-Currency), Gold (Antam / Physical / Digital), RDPU (Money Market), RDPT (Fixed Income), Gov Bonds (SBN / ORI / FR), IDX Stocks, and US / Global ETFs.
-- **Dynamic Multi-Currency Display:** Switch between `IDR` and every FX pair tracked in **Markets → Forex** (e.g. `SGD`, `USD`, `EUR`, `JPY`, `AUD`, `GBP`, etc.).
+- **Per-Share & Fractional Holdings:** Stocks entered per share, decimal units supported for RDPU/RDPT funds and fractional ETFs, with a sleeve-synced Asset/Symbol picker tied to live daily prices.
+- **Dynamic Multi-Currency Display:** Switch between `IDR` and every FX pair tracked in **Markets → Forex** (e.g. `SGD`, `USD`, `EUR`, `JPY`, `AUD`, `GBP`, etc.), with multi-FX weights auto-derived from your actual holdings.
 - **Unitized Portfolio NAV (Base 100):** Tracks daily indexed return per currency and live value per unit, with exact unit adjustments for deposits and withdrawals.
 - **Transactions & Cash-Flow Ledger:** Log `DEPOSIT`, `WITHDRAW`, `BUY`, `SELL`, and `DIVIDEND` entries.
 - **Daily Risk & Volatility:** GARCH(1,1) Student-t volatility regime, Sortino ratio, Ann. Vol, Max/Current Drawdown, 95% Daily CVaR, and Euler sleeve crash-risk attribution.
-- **AI Portfolio Copilot:** 10 deterministic quant and portfolio tools supporting **OpenRouter**, **OpenAI** (with optional compatible Base URL override), and **Google Gemini**.
+- **AI Portfolio Copilot:** 10 deterministic quant and portfolio tools (defaulting to your live holdings, with target-weight gap clarification), optional **Brave Web Search** for external general knowledge, collapsible **Thought Process** reasoning traces, interactive hover/touch charts (fan charts, histograms, backtests, correlation heatmaps), and support for **OpenRouter**, **OpenAI** (with optional compatible Base URL override), and **Google Gemini**.
 
 ## Quick Start
 
