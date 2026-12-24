@@ -1074,6 +1074,49 @@ tbody tr:last-child td { border-bottom: none; }
 }
 .chart-canvas-wrap { width: 100%; position: relative; }
 canvas { display: block; width: 100%; touch-action: pan-y; }
+.chart-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  min-width: 175px;
+  max-width: 245px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-tooltip .ct-title {
+  font-weight: 750;
+  margin-bottom: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.chart-tooltip .ct-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.chart-tooltip .ct-row strong { margin-left: auto; font-weight: 750; }
+.chart-tooltip .ct-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.chart-tooltip .ct-sub {
+  font-size: 10.5px;
+  color: var(--text-soft);
+  margin: 1px 0 3px 13px;
+}
+.corr-cell:hover { outline: 1.5px solid var(--primary); outline-offset: -1.5px; }
 .chart-hover-readout {
   font-size: 12px;
   color: var(--text-soft);

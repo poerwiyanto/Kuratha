@@ -95,7 +95,29 @@ function drawDonutChart(canvas, slices, { size = 164, thickness = 22 } = {}) {
   });
 }
 
-function drawLineChart(canvas, { dates, series, height = 230, yFmt, hoverEl, onHover, fillFirst = false }) {
+function _ensureChartTooltip(canvas) {
+  if (!canvas || !canvas.parentElement) return null;
+  let tip = canvas.parentElement.querySelector('.chart-tooltip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.className = 'chart-tooltip';
+    canvas.parentElement.appendChild(tip);
+  }
+  return tip;
+}
+
+function _positionChartTooltip(tip, canvas, anchorX, anchorY = 14) {
+  if (!tip || !canvas) return;
+  const cw = canvas.clientWidth || 300;
+  tip.style.display = 'block';
+  const tw = tip.offsetWidth || 180;
+  let left = anchorX + 12;
+  if (left + tw > cw - 6) left = Math.max(6, anchorX - tw - 12);
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.max(6, Math.round(anchorY))}px`;
+}
+
+function drawLineChart(canvas, { dates, series, height = 230, yFmt, hoverEl, onHover, tooltipFn, defaultHoverHtml, fillFirst = false }) {
   const setup = setupCanvas(canvas, height);
   if (!setup || !dates || !dates.length) return;
   const { ctx, w, h } = setup;
@@ -112,6 +134,9 @@ function drawLineChart(canvas, { dates, series, height = 230, yFmt, hoverEl, onH
   const pw = w - padL - padR, ph = h - padT - padB;
   const xOf = i => dates.length <= 1 ? (padL + pw / 2) : (padL + (i / (dates.length - 1)) * pw);
   const yOf = v => padT + (1 - (v - minV) / (maxV - minV)) * ph;
+  const tip = tooltipFn ? _ensureChartTooltip(canvas) : null;
+  if (tip) tip.style.display = 'none';
+  canvas.style.cursor = 'crosshair';
 
   function render(hi) {
     ctx.clearRect(0, 0, w, h);
@@ -198,55 +223,119 @@ function drawLineChart(canvas, { dates, series, height = 230, yFmt, hoverEl, onH
     const idx = Math.round(ratio * (dates.length - 1));
     render(idx);
     if (hoverEl && onHover) hoverEl.innerHTML = onHover(idx);
+    if (tip && tooltipFn) {
+      tip.innerHTML = tooltipFn(idx);
+      const scaleX = r.width / Math.max(1, w);
+      _positionChartTooltip(tip, canvas, xOf(idx) * scaleX, 10);
+    }
   }
 
   render(null);
   canvas.onpointermove = e => scrub(e.clientX);
   canvas.onpointerdown = e => scrub(e.clientX);
-  canvas.onpointerleave = () => render(null);
+  canvas.onpointerleave = () => {
+    render(null);
+    if (tip) tip.style.display = 'none';
+    if (hoverEl && defaultHoverHtml !== undefined) hoverEl.innerHTML = defaultHoverHtml;
+  };
 }
 
-function drawHistogramChart(canvas, { hist, nPaths, curr, height = 195 }) {
+function drawHistogramChart(canvas, { hist, nPaths, curr, height = 195, hoverEl, defaultHoverHtml }) {
   const setup = setupCanvas(canvas, height);
   if (!setup || !hist || !hist.bb_counts) return;
   const { ctx, w, h } = setup;
   const edges = hist.bin_edges, bb = hist.bb_counts, ga = hist.garch_counts;
   const nBins = bb.length;
+  const totBb = bb.reduce((a, b) => a + b, 0) || Math.max(1, nPaths);
+  const totGa = ga.reduce((a, b) => a + b, 0) || Math.max(1, nPaths);
   const maxC = Math.max(1, ...bb, ...ga) * 1.15;
   const padL = 38, padR = 10, padT = 16, padB = 26;
   const pw = w - padL - padR, ph = h - padT - padB;
   const minX = edges[0], maxX = edges[edges.length - 1];
   const xOf = v => padL + ((v - minX) / Math.max(1e-9, maxX - minX)) * pw;
   const yOf = c => padT + (1 - c / maxC) * ph;
+  const tip = _ensureChartTooltip(canvas);
+  if (tip) tip.style.display = 'none';
+  canvas.style.cursor = 'crosshair';
 
-  ctx.clearRect(0, 0, w, h);
-  const txtCol = cssVar('--text-soft') || '#64748b';
-  const gridCol = cssVar('--border') || '#e2e8f0';
-  ctx.strokeStyle = gridCol;
-  ctx.fillStyle = txtCol;
-  ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.textAlign = 'right';
-  for (let g = 0; g <= 3; g++) {
-    const c = (g / 3) * maxC;
-    const y = yOf(c);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-    ctx.fillText(((c / Math.max(1, nPaths)) * 100).toFixed(0) + '%', padL - 5, y + 3);
-  }
-  ctx.textAlign = 'center';
-  const xTicks = w < 380 ? 3 : 4;
-  for (let k = 0; k < xTicks; k++) {
-    const v = minX + (k / Math.max(1, xTicks - 1)) * (maxX - minX);
-    ctx.fillText(fmtMoney(v, curr), xOf(v), h - 6);
-  }
+  const cumBb = [], cumGa = [];
+  let accB = 0, accG = 0;
   for (let i = 0; i < nBins; i++) {
-    const x0 = xOf(edges[i]), x1 = xOf(edges[i + 1]);
-    const bw = Math.max(2, x1 - x0 - 1);
-    const half = Math.max(1, bw * 0.48);
-    ctx.fillStyle = 'rgba(37, 99, 235, 0.72)';
-    ctx.fillRect(x0, yOf(bb[i]), half, Math.max(1, padT + ph - yOf(bb[i])));
-    ctx.fillStyle = 'rgba(217, 119, 6, 0.72)';
-    ctx.fillRect(x0 + half + 0.5, yOf(ga[i]), half, Math.max(1, padT + ph - yOf(ga[i])));
+    accB += bb[i];
+    accG += ga[i];
+    cumBb.push((accB / totBb) * 100);
+    cumGa.push((accG / totGa) * 100);
   }
+
+  function render(hi) {
+    ctx.clearRect(0, 0, w, h);
+    const txtCol = cssVar('--text-soft') || '#64748b';
+    const gridCol = cssVar('--border') || '#e2e8f0';
+    ctx.strokeStyle = gridCol;
+    ctx.lineWidth = 1;
+    ctx.fillStyle = txtCol;
+    ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'right';
+    for (let g = 0; g <= 3; g++) {
+      const c = (g / 3) * maxC;
+      const y = yOf(c);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillText(((c / Math.max(1, nPaths)) * 100).toFixed(0) + '%', padL - 5, y + 3);
+    }
+    ctx.textAlign = 'center';
+    const xTicks = w < 380 ? 3 : 4;
+    for (let k = 0; k < xTicks; k++) {
+      const v = minX + (k / Math.max(1, xTicks - 1)) * (maxX - minX);
+      ctx.fillText(fmtMoney(v, curr), xOf(v), h - 6);
+    }
+    for (let i = 0; i < nBins; i++) {
+      const x0 = xOf(edges[i]), x1 = xOf(edges[i + 1]);
+      const bw = Math.max(2, x1 - x0 - 1);
+      const half = Math.max(1, bw * 0.48);
+      const isHi = hi === i;
+      if (isHi) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.fillRect(x0 - 1, padT, Math.max(4, x1 - x0 + 1), ph);
+      }
+      ctx.fillStyle = isHi ? 'rgba(37, 99, 235, 1.0)' : 'rgba(37, 99, 235, 0.72)';
+      ctx.fillRect(x0, yOf(bb[i]), half, Math.max(1, padT + ph - yOf(bb[i])));
+      ctx.fillStyle = isHi ? 'rgba(217, 119, 6, 1.0)' : 'rgba(217, 119, 6, 0.72)';
+      ctx.fillRect(x0 + half + 0.5, yOf(ga[i]), half, Math.max(1, padT + ph - yOf(ga[i])));
+    }
+  }
+
+  function scrub(clientX) {
+    const r = canvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(0.9999, (clientX - r.left - padL) / Math.max(1, r.width - padL - padR)));
+    const idx = Math.min(nBins - 1, Math.max(0, Math.floor(ratio * nBins)));
+    render(idx);
+    const lo = fmtMoney(edges[idx], curr);
+    const hiLbl = fmtMoney(edges[idx + 1], curr);
+    const pctBb = ((bb[idx] / totBb) * 100).toFixed(1);
+    const pctGa = ((ga[idx] / totGa) * 100).toFixed(1);
+    if (hoverEl) {
+      hoverEl.innerHTML = `<strong>${lo} – ${hiLbl}</strong> · Bootstrap: <strong style="color:#2563eb;">${pctBb}%</strong> (${bb[idx].toLocaleString()}) · GARCH: <strong style="color:#d97706;">${pctGa}%</strong> (${ga[idx].toLocaleString()})`;
+    }
+    if (tip) {
+      tip.innerHTML = `
+        <div class="ct-title">${lo} – ${hiLbl}</div>
+        <div class="ct-row"><span class="ct-dot" style="background:#2563eb;"></span><span>Bootstrap</span><strong>${pctBb}% (${bb[idx].toLocaleString()})</strong></div>
+        <div class="ct-row"><span class="ct-dot" style="background:#d97706;"></span><span>GARCH-t</span><strong>${pctGa}% (${ga[idx].toLocaleString()})</strong></div>
+        <div class="ct-sub">Cumulative ≤ bin: BB ${cumBb[idx].toFixed(0)}% · GARCH ${cumGa[idx].toFixed(0)}%</div>`;
+      const cx = (xOf(edges[idx]) + xOf(edges[idx + 1])) / 2;
+      const scaleX = r.width / Math.max(1, w);
+      _positionChartTooltip(tip, canvas, cx * scaleX, 10);
+    }
+  }
+
+  render(null);
+  canvas.onpointermove = e => scrub(e.clientX);
+  canvas.onpointerdown = e => scrub(e.clientX);
+  canvas.onpointerleave = () => {
+    render(null);
+    if (tip) tip.style.display = 'none';
+    if (hoverEl && defaultHoverHtml !== undefined) hoverEl.innerHTML = defaultHoverHtml;
+  };
 }
 
 function redrawInlineCharts(container) {
@@ -290,19 +379,39 @@ function renderInlineChart(container, chartSpec) {
       us_equity: 'US ETF'
     };
     const shortLbl = c => _escChartHtml(CORR_SHORT[c] || String(c).replace(/_/g, ' '));
+    const corrLabel = v => v >= 0.6 ? 'Strong positive (move together)' : v >= 0.25 ? 'Moderate positive' : v <= -0.35 ? 'Strong hedge (inverse move)' : v <= -0.15 ? 'Mild hedge / diversifier' : 'Low / uncorrelated';
     let html = '<table><thead><tr><th style="white-space:nowrap;">Asset</th>' + cols.map(c => `<th class="num" style="white-space:nowrap;">${shortLbl(c)}</th>`).join('') + '</tr></thead><tbody>';
     cols.forEach(r => {
       html += `<tr><td style="white-space:nowrap;"><strong>${shortLbl(r)}</strong></td>`;
       cols.forEach(c => {
         const v = Number((d.corr_idr && d.corr_idr[r] && d.corr_idr[r][c]) ?? 0);
+        const vSgd = (d.corr_sgd && d.corr_sgd[r] && d.corr_sgd[r][c] != null) ? Number(d.corr_sgd[r][c]) : null;
         const bg = v > 0.25 ? 'rgba(239,68,68,0.16)' : (v < -0.15 ? 'rgba(16,185,129,0.20)' : 'transparent');
-        html += `<td class="num" style="background:${bg};font-weight:${Math.abs(v) >= 0.25 ? '700' : '500'};">${v >= 0 ? '+' : ''}${v.toFixed(2)}</td>`;
+        const tipText = `${CORR_SHORT[r] || r} vs ${CORR_SHORT[c] || c}: ${v >= 0 ? '+' : ''}${v.toFixed(2)} (IDR)${vSgd !== null ? ` / ${vSgd >= 0 ? '+' : ''}${vSgd.toFixed(2)} (SGD)` : ''} — ${r === c ? 'Self' : corrLabel(v)}`;
+        html += `<td class="num corr-cell" data-r="${_escChartHtml(r)}" data-c="${_escChartHtml(c)}" title="${_escChartHtml(tipText)}" style="background:${bg};font-weight:${Math.abs(v) >= 0.25 ? '700' : '500'};cursor:pointer;">${v >= 0 ? '+' : ''}${v.toFixed(2)}</td>`;
       });
       html += '</tr>';
     });
     html += '</tbody></table>';
     wrap.innerHTML = html;
     card.appendChild(wrap);
+    const hoverBar = document.createElement('div');
+    hoverBar.className = 'chart-hover-readout';
+    const defaultCorrText = 'Hover or tap any cell to inspect IDR & SGD correlation details';
+    hoverBar.textContent = defaultCorrText;
+    card.appendChild(hoverBar);
+    const showCell = td => {
+      const r = td.dataset.r, c = td.dataset.c;
+      const v = Number((d.corr_idr && d.corr_idr[r] && d.corr_idr[r][c]) ?? 0);
+      const vSgd = (d.corr_sgd && d.corr_sgd[r] && d.corr_sgd[r][c] != null) ? Number(d.corr_sgd[r][c]) : null;
+      const lbl = r === c ? 'Same asset (1.00)' : corrLabel(v);
+      hoverBar.innerHTML = `<strong>${shortLbl(r)} vs ${shortLbl(c)}</strong> · IDR: <strong>${v >= 0 ? '+' : ''}${v.toFixed(2)}</strong>${vSgd !== null ? ` · SGD: <strong>${vSgd >= 0 ? '+' : ''}${vSgd.toFixed(2)}</strong>` : ''} · ${lbl}`;
+    };
+    wrap.querySelectorAll('.corr-cell').forEach(td => {
+      td.addEventListener('mouseenter', () => showCell(td));
+      td.addEventListener('click', () => showCell(td));
+    });
+    wrap.addEventListener('mouseleave', () => { hoverBar.textContent = defaultCorrText; });
     container.appendChild(card);
     return;
   }
@@ -325,12 +434,21 @@ function renderInlineChart(container, chartSpec) {
     const curr = chartSpec.currency || 'IDR';
     if (chartSpec.type === 'fan') {
       const fc = chartSpec.data, fb = fc.block_bootstrap, fg = fc.garch_student_t;
+      const defHtml = 'Hover or touch chart to inspect P10 / P50 / P90 · Blue = Bootstrap · Amber = GARCH-t';
       drawLineChart(canvas, {
         dates: fc.years,
-        height: 215,
+        height: 225,
         yFmt: v => fmtMoney(v, curr),
         hoverEl: hoverBar,
-        onHover: i => `<strong>${_escChartHtml(fc.years[i])}</strong> · Bootstrap P50: <strong style="color:#2563eb;">${fmtMoney(fb.p50[i], curr)}</strong> · GARCH P50: <strong style="color:#d97706;">${fmtMoney(fg.p50[i], curr)}</strong> · Cash: ${fmtMoney(fc.cash_in[i], curr)}`,
+        defaultHoverHtml: defHtml,
+        onHover: i => `<strong>${_escChartHtml(fc.years[i])}</strong> · Bootstrap: <strong style="color:#2563eb;">${fmtMoney(fb.p50[i], curr)}</strong> (${fmtMoney(fb.p10[i], curr)}–${fmtMoney(fb.p90[i], curr)}) · GARCH: <strong style="color:#d97706;">${fmtMoney(fg.p50[i], curr)}</strong> (${fmtMoney(fg.p10[i], curr)}–${fmtMoney(fg.p90[i], curr)})`,
+        tooltipFn: i => `
+          <div class="ct-title">${_escChartHtml(fc.years[i])}</div>
+          <div class="ct-row"><span class="ct-dot" style="background:#2563eb;"></span><span>Bootstrap P50</span><strong>${fmtMoney(fb.p50[i], curr)}</strong></div>
+          <div class="ct-sub">P10–P90: ${fmtMoney(fb.p10[i], curr)} – ${fmtMoney(fb.p90[i], curr)}</div>
+          <div class="ct-row"><span class="ct-dot" style="background:#d97706;"></span><span>GARCH-t P50</span><strong>${fmtMoney(fg.p50[i], curr)}</strong></div>
+          <div class="ct-sub">P10–P90: ${fmtMoney(fg.p10[i], curr)} – ${fmtMoney(fg.p90[i], curr)}</div>
+          <div class="ct-row"><span class="ct-dot" style="background:#64748b;"></span><span>Cash In</span><strong>${fmtMoney(fc.cash_in[i], curr)}</strong></div>`,
         series: [
           { name: 'BB 90%', values: fb.p90, color: '#60a5fa', width: 1.3, dashed: true },
           { name: 'BB 50%', values: fb.p50, color: '#2563eb', width: 2.5 },
@@ -341,26 +459,42 @@ function renderInlineChart(container, chartSpec) {
           { name: 'Cash',   values: fc.cash_in, color: '#64748b', width: 1.5, dashed: true }
         ]
       });
-      hoverBar.textContent = 'Blue = Block Bootstrap (P10/50/90) · Amber = GARCH Student-t (P10/50/90)';
+      hoverBar.innerHTML = defHtml;
     } else if (chartSpec.type === 'histogram') {
-      drawHistogramChart(canvas, { hist: chartSpec.data, nPaths: chartSpec.n_paths || 3000, curr, height: 190 });
-      hoverBar.textContent = 'Blue = Block Bootstrap · Amber = GARCH Student-t';
+      const defHtml = 'Hover or touch bars to inspect wealth bucket probabilities · Blue = Bootstrap · Amber = GARCH-t';
+      drawHistogramChart(canvas, { hist: chartSpec.data, nPaths: chartSpec.n_paths || 3000, curr, height: 205, hoverEl: hoverBar, defaultHoverHtml: defHtml });
+      hoverBar.innerHTML = defHtml;
     } else if (chartSpec.type === 'backtest') {
       const bt = chartSpec.data;
       const useSgd = curr === 'SGD' && Array.isArray(bt.wealth_sgd);
       const wealthArr = useSgd ? bt.wealth_sgd : bt.wealth_idr;
       const ddArr = useSgd ? bt.drawdown_sgd_pct : bt.drawdown_idr_pct;
       const dispCurr = useSgd ? 'SGD' : 'IDR';
+      const w0 = Number(wealthArr && wealthArr[0]) || 0;
+      const defHtml = 'Hover or touch chart to inspect historical wealth, return &amp; drawdown';
       drawLineChart(canvas, {
         dates: bt.dates,
-        height: 210,
+        height: 220,
         fillFirst: true,
         yFmt: v => fmtMoney(v, dispCurr),
         hoverEl: hoverBar,
-        onHover: i => `<strong>${_escChartHtml(bt.dates[i])}</strong> · Wealth: <strong>${fmtMoney(wealthArr[i], dispCurr)}</strong> · Drawdown: <strong style="color:var(--red);">${ddArr[i]}%</strong>`,
+        defaultHoverHtml: defHtml,
+        onHover: i => {
+          const retPct = w0 > 0 ? (((wealthArr[i] / w0) - 1) * 100) : 0;
+          return `<strong>${_escChartHtml(bt.dates[i])}</strong> · Wealth: <strong>${fmtMoney(wealthArr[i], dispCurr)}</strong> (${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%) · Drawdown: <strong style="color:var(--red);">${ddArr[i]}%</strong>`;
+        },
+        tooltipFn: i => {
+          const retPct = w0 > 0 ? (((wealthArr[i] / w0) - 1) * 100) : 0;
+          const retCol = retPct >= 0 ? 'var(--green)' : 'var(--red)';
+          return `
+            <div class="ct-title">${_escChartHtml(bt.dates[i])}</div>
+            <div class="ct-row"><span class="ct-dot" style="background:#2563eb;"></span><span>Wealth</span><strong>${fmtMoney(wealthArr[i], dispCurr)}</strong></div>
+            <div class="ct-row"><span class="ct-dot" style="background:${retCol};"></span><span>vs Start</span><strong style="color:${retCol};">${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%</strong></div>
+            <div class="ct-row"><span class="ct-dot" style="background:var(--red);"></span><span>Drawdown</span><strong style="color:var(--red);">${ddArr[i]}%</strong></div>`;
+        },
         series: [{ name: 'Portfolio', values: wealthArr, color: '#2563eb', width: 2.2 }]
       });
-      hoverBar.textContent = 'Touch or hover to inspect historical wealth & drawdown';
+      hoverBar.innerHTML = defHtml;
     }
   };
   canvas._redrawInlineChart = drawNow;
