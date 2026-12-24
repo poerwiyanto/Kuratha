@@ -63,7 +63,7 @@ class TestCopilotAgent(unittest.TestCase):
             r_bt, ch_bt, _ = ex.execute("run_historical_backtest", {})
             self.assertIn("idr", r_bt)
             self.assertEqual(r_bt["weights_basis"], "holdings")
-            self.assertEqual(r_bt["idr"]["total_cash_contributed"], 55_000_000.0)
+            self.assertEqual(r_bt["idr"]["total_cash_contributed"], r_st["snapshot"]["total_market_idr"])
             self.assertEqual(r_bt["weights_used"], {"us_equity": 100.0})
             self.assertEqual(len(ch_bt), 1)
 
