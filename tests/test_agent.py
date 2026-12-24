@@ -67,6 +67,28 @@ class TestCopilotAgent(unittest.TestCase):
             self.assertEqual(r_bt["weights_used"], {"us_equity": 100.0})
             self.assertEqual(len(ch_bt), 1)
 
+            # Target weights with unheld gap sleeves must ask user which assets fill each gap
+            r_bt_gap, _, _ = ex.execute("run_historical_backtest", {"weight_source": "target"})
+            self.assertEqual(r_bt_gap["status"], "needs_clarification")
+            gap_sleeves = {m["sleeve"] for m in r_bt_gap["missing_sleeve_assets"]}
+            self.assertIn("rdpu", gap_sleeves)
+            self.assertIn("corp_rdpt", gap_sleeves)
+            self.assertIn("idx_equity", gap_sleeves)
+
+            # Providing gap_assets fulfills the target-weight backtest cleanly
+            r_bt_tgt, _, _ = ex.execute("run_historical_backtest", {
+                "weight_source": "target",
+                "gap_assets": {
+                    "fx_reserve": "SGD",
+                    "rdpu": "1742",
+                    "corp_rdpt": "2105",
+                    "idx_equity": "BBCA.JK",
+                },
+                "fx_sgd_weight": 0.5,
+            })
+            self.assertEqual(r_bt_tgt["weights_basis"], "target")
+            self.assertIn("idr", r_bt_tgt)
+
             r_cr, _, _ = ex.execute("run_severe_crisis_stress", {})
             self.assertIn("afc_1998_buy_and_hold", r_cr)
             self.assertIn("gfc_2008_crash_only", r_cr)

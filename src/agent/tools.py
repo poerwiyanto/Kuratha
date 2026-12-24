@@ -74,9 +74,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "weight_source": {
+                        "type": "string",
+                        "enum": ["current", "target"],
+                        "description": "Which weights to use when `weights` is omitted: 'current' (default — actual live holdings) or 'target' (saved target_weights; requires specifying assets for any gap sleeves not currently held via gap_assets / idx_tickers / us_ticker / fx_sgd_weight).",
+                    },
                     "weights": {
                         "type": "object",
-                        "description": "Optional custom sleeve weights summing to 1.0 (or 100%). Keys: cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when portfolio is empty).",
+                        "description": "Optional custom sleeve weights summing to 1.0 (or 100%). Keys: cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity.",
+                    },
+                    "gap_assets": {
+                        "type": "object",
+                        "description": "When weight_source='target' has sleeves with 0 current holdings, map each gap sleeve -> chosen asset symbol/code (or list of symbols), e.g. {'us_equity': 'VOO', 'gov_bonds': 'rdpt_sbn_rd13', 'rdpu': '1742', 'idx_equity': ['BBCA.JK', 'TLKM.JK']}.",
                     },
                     "initial_lump_sum": {"type": "number", "description": "Optional starting amount override in selected currency. Omit to use the user's actual live total portfolio value."},
                     "monthly_top_up": {"type": "number", "description": "Monthly DCA top-up (0 for pure lump sum)."},
@@ -112,7 +121,16 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "weights": {"type": "object", "description": "Optional custom sleeve weights. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when empty)."},
+                    "weight_source": {
+                        "type": "string",
+                        "enum": ["current", "target"],
+                        "description": "Which weights to use when `weights` is omitted: 'current' (default — actual live holdings) or 'target' (saved target_weights; prompts for missing gap-sleeve assets if omitted).",
+                    },
+                    "weights": {"type": "object", "description": "Optional custom sleeve weights."},
+                    "gap_assets": {
+                        "type": "object",
+                        "description": "Map of gap sleeve -> chosen asset symbol/code (or list of symbols) when weight_source='target'.",
+                    },
                     "start_amount_idr": {"type": "number", "description": "Optional starting lump sum override in IDR. Omit to use the user's actual live total portfolio value."},
                     "monthly_top_up_idr": {"type": "number", "description": "Monthly DCA in IDR (default 0)."},
                     "fx_sgd_weight": {"type": "number"},
@@ -134,7 +152,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "weights": {"type": "object", "description": "Optional custom sleeve weights. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when empty)."},
+                    "weight_source": {
+                        "type": "string",
+                        "enum": ["current", "target"],
+                        "description": "Which weights to use when `weights` is omitted: 'current' (default — actual live holdings) or 'target' (saved target_weights).",
+                    },
+                    "weights": {"type": "object", "description": "Optional custom sleeve weights."},
                     "fx_sgd_weight": {"type": "number"},
                     "rdpt_shock_2008": {"type": "number", "description": "Corp RDPT shock in 2008 (default -0.12 = -12%)."},
                     "rdpt_shock_1998": {"type": "number", "description": "Corp RDPT shock in 1998 (default -0.50 = -50%)."},
@@ -289,13 +312,24 @@ class AgentToolExecutor:
         self,
         raw_w: dict[str, Any] | None,
         snap: dict[str, Any] | None = None,
+        weight_source: str | None = None,
     ) -> tuple[dict[str, float], str]:
-        """Resolve (weights_dict, basis). Defaults to actual live holdings weights when available."""
+        """Resolve (weights_dict, basis).
+
+        Supports weight_source='current' (actual live holdings, default) or 'target' (saved target_weights),
+        plus explicit custom `weights` dict.
+        """
         if raw_w:
             cleaned = {k: max(0.0, float(v)) for k, v in raw_w.items() if k in SLEEVE_NAMES and float(v) > 0}
             if cleaned:
                 s = sum(cleaned.values())
                 return {k: v / s for k, v in cleaned.items()}, "custom"
+        src = str(weight_source or "current").strip().lower()
+        if src == "target":
+            tw = self.db.get_settings()["target_weights"]
+            cleaned_tw = {k: max(0.0, float(v)) for k, v in tw.items() if k in SLEEVE_NAMES and float(v) > 0}
+            s = sum(cleaned_tw.values()) or 1.0
+            return {k: v / s for k, v in cleaned_tw.items()}, "target"
         if snap is not None and float(snap.get("total_market_idr") or 0.0) > 0:
             live = {
                 s["sleeve"]: float(s["current_pct"]) / 100.0
@@ -306,7 +340,84 @@ class AgentToolExecutor:
                 s = sum(live.values())
                 return {k: v / s for k, v in live.items()}, "holdings"
         tw = self.db.get_settings()["target_weights"]
-        return {k: float(v) for k, v in tw.items() if float(v) > 0}, "target"
+        cleaned_tw = {k: max(0.0, float(v)) for k, v in tw.items() if k in SLEEVE_NAMES and float(v) > 0}
+        s = sum(cleaned_tw.values()) or 1.0
+        return {k: v / s for k, v in cleaned_tw.items()}, "target"
+
+    def _check_target_gaps(
+        self,
+        w: dict[str, float],
+        w_basis: str,
+        snap: dict[str, Any],
+        args: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Identify target-weight sleeves with zero current holdings that lack explicit gap-fill assets."""
+        if w_basis != "target":
+            return []
+        held_pct = {s["sleeve"]: float(s.get("current_pct") or 0.0) for s in (snap.get("sleeves") or [])}
+        gap_map = args.get("gap_assets") if isinstance(args.get("gap_assets"), dict) else {}
+        examples = {
+            "fx_reserve": "Which FX currency split should fill FX Reserve (e.g. 50% SGD / 50% USD, or 100% USD)?",
+            "rdpu": "Which RDPU fund code should fill this sleeve (e.g. 2106, 1086, 1742, 3397)?",
+            "corp_rdpt": "Which RDPT fund code should fill this sleeve (e.g. 2240, 2105)?",
+            "gov_bonds": "Which government bond / SBN proxy should fill this sleeve (e.g. rdpt_sbn_rd13)?",
+            "idx_equity": "Which IDX stock ticker(s) (or IHSG index 'jkse') should fill this sleeve?",
+            "us_equity": "Which US / global ETF or stock ticker should fill this sleeve (e.g. VOO, SPY, QQQ, VT)?",
+        }
+        missing: list[dict[str, Any]] = []
+        for sl, weight in w.items():
+            if weight <= 0 or held_pct.get(sl, 0.0) > 0 or sl in ("cash_idr", "gold_bars"):
+                continue
+            if gap_map.get(sl):
+                continue
+            if sl == "us_equity" and str(args.get("us_ticker") or "").strip():
+                continue
+            if sl == "idx_equity" and (args.get("idx_tickers") or str(args.get("idx_mode") or "").strip().lower() in ("jkse", "jkse_div", "bank_consumer")):
+                continue
+            if sl == "fx_reserve" and args.get("fx_sgd_weight") is not None:
+                continue
+            missing.append({
+                "sleeve": sl,
+                "label": SLEEVE_LABELS.get(sl, sl),
+                "target_pct": round(weight * 100.0, 1),
+                "question": examples.get(sl, f"Which asset should fill {SLEEVE_LABELS.get(sl, sl)}?"),
+            })
+        return missing
+
+    def _merge_gap_assets(
+        self,
+        sl_bk: dict[str, dict[str, float]],
+        args: dict[str, Any],
+    ) -> tuple[dict[str, dict[str, float]], list[str] | None, str | None]:
+        """Merge user-specified gap_assets into sleeve breakdown + optional idx_tickers / us_ticker overrides."""
+        gap_map = args.get("gap_assets") if isinstance(args.get("gap_assets"), dict) else {}
+        if not gap_map:
+            return sl_bk, None, None
+        merged = {k: dict(v) for k, v in sl_bk.items()}
+        idx_override: list[str] | None = None
+        us_override: str | None = None
+        avail = set(self.state.daily_idr.columns) | set(self.state.ret_idr.columns)
+
+        for sl, val in gap_map.items():
+            items = [str(x).strip() for x in (val if isinstance(val, list) else [val]) if str(x).strip()]
+            if not items:
+                continue
+            if sl == "idx_equity":
+                idx_override = items
+                continue
+            if sl == "us_equity":
+                us_override = items[0].upper()
+                continue
+            resolved: list[str] = []
+            for raw in items:
+                for cand in (raw, raw.upper(), f"fund_{raw}", f"rdpu_{raw.lower()}", f"rdpt_corp_{raw.lower()}", f"rdpt_sbn_{raw.lower()}"):
+                    if cand in avail:
+                        resolved.append(cand)
+                        break
+            if resolved:
+                w_each = round(1.0 / len(resolved), 4)
+                merged[sl] = {c: w_each for c in resolved}
+        return merged, idx_override, us_override
 
     def _profile_defaults(self, args: dict[str, Any]) -> dict[str, Any]:
         prof = self.db.get_investor_profile()
@@ -437,7 +548,15 @@ class AgentToolExecutor:
 
         if name == "run_wind_tunnel_forecast":
             snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
-            w, w_basis = self._resolve_weights(args.get("weights"), snap)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap, args.get("weight_source"))
+            missing = self._check_target_gaps(w, w_basis, snap, args)
+            if missing:
+                return {
+                    "status": "needs_clarification",
+                    "weights_basis": w_basis,
+                    "missing_sleeve_assets": missing,
+                    "message": "Target weights include sleeves you do not currently hold. Ask the user which specific asset/ticker/fund should fill each gap sleeve, then re-run with gap_assets (or us_ticker / idx_tickers / idx_mode / fx_sgd_weight).",
+                }, charts, False
             pdef = self._profile_defaults(args)
             curr = "SGD" if str(args.get("currency", "IDR")).upper() == "SGD" else "IDR"
             sgdidr_rate = float(snap["sgdidr_rate"]) or 14250.0
@@ -455,9 +574,15 @@ class AgentToolExecutor:
                 horizons = [10]
             n_paths = min(5000, max(500, int(args.get("n_paths", 3000))))
             need_us = w.get("us_equity", 0.0) > 0
-            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap)
+            sl_bk_raw = extract_sleeve_asset_breakdown(snap["holdings"], set(self.state.daily_idr.columns))
+            sl_bk, gap_idx, gap_us = self._merge_gap_assets(sl_bk_raw, args)
+            eff_args = {**args}
+            if gap_idx and not eff_args.get("idx_tickers"):
+                eff_args["idx_tickers"] = gap_idx
+            if gap_us and not eff_args.get("us_ticker"):
+                eff_args["us_ticker"] = gap_us
+            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(eff_args, snap)
             us_ticker = auto_us if need_us else None
-            sl_bk = extract_sleeve_asset_breakdown(snap["holdings"], set(self.state.daily_idr.columns))
 
             ret_df = build_custom_returns_frame(
                 self.state.ret_idr,
@@ -554,12 +679,26 @@ class AgentToolExecutor:
 
         if name == "run_historical_backtest":
             snap_bt = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
-            w, w_basis = self._resolve_weights(args.get("weights"), snap_bt)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap_bt, args.get("weight_source"))
+            missing_bt = self._check_target_gaps(w, w_basis, snap_bt, args)
+            if missing_bt:
+                return {
+                    "status": "needs_clarification",
+                    "weights_basis": w_basis,
+                    "missing_sleeve_assets": missing_bt,
+                    "message": "Target weights include sleeves you do not currently hold. Ask the user which specific asset/ticker/fund should fill each gap sleeve, then re-run with gap_assets (or us_ticker / idx_tickers / idx_mode / fx_sgd_weight).",
+                }, charts, False
             pdef = self._profile_defaults(args)
-            sl_bk_bt = extract_sleeve_asset_breakdown(snap_bt["holdings"], set(self.state.daily_idr.columns))
+            sl_bk_raw = extract_sleeve_asset_breakdown(snap_bt["holdings"], set(self.state.daily_idr.columns))
+            sl_bk_bt, gap_idx_bt, gap_us_bt = self._merge_gap_assets(sl_bk_raw, args)
+            eff_args_bt = {**args}
+            if gap_idx_bt and not eff_args_bt.get("idx_tickers"):
+                eff_args_bt["idx_tickers"] = gap_idx_bt
+            if gap_us_bt and not eff_args_bt.get("us_ticker"):
+                eff_args_bt["us_ticker"] = gap_us_bt
             default_start_idr = float(snap_bt["total_market_idr"]) if float(snap_bt["total_market_idr"]) > 0 else 550_000_000.0
             need_us = w.get("us_equity", 0.0) > 0
-            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_bt)
+            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(eff_args_bt, snap_bt)
             us_ticker = auto_us if need_us else None
             df_id = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "IDR",
@@ -590,7 +729,7 @@ class AgentToolExecutor:
 
         if name == "run_severe_crisis_stress":
             snap_sc = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
-            w, w_basis = self._resolve_weights(args.get("weights"), snap_sc)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap_sc, args.get("weight_source"))
             pdef = self._profile_defaults(args)
             if self.state.crisis_df is None or self.state.crisis_df.empty:
                 return {"error": "crisis_1997_2009.csv is not available in cache."}, charts, False
