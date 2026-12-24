@@ -269,6 +269,16 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     self.assertNotIn("sk-test-secret-999999", str(ls_j))
                     cl = client.put("/api/v1/agent/settings", json={"clear_api_key": True})
                     self.assertFalse(cl.json()["has_saved_key"])
+                    # Brave Search API key is masked, stripped from exports, toggles tools_count, and clears cleanly
+                    bs_set = client.put("/api/v1/agent/settings", json={"brave_api_key": "BSA-secret-test-999999"})
+                    self.assertEqual(bs_set.status_code, 200)
+                    self.assertTrue(bs_set.json()["has_brave_key"])
+                    self.assertNotIn("BSA-secret-test-999999", str(bs_set.json()))
+                    self.assertEqual(client.get("/api/v1/export").json()["settings"]["llm_config"]["brave_api_key"], "")
+                    self.assertEqual(client.get("/api/v1/agent/status").json()["tools_count"], 11)
+                    bs_clr = client.put("/api/v1/agent/settings", json={"clear_brave_api_key": True})
+                    self.assertFalse(bs_clr.json()["has_brave_key"])
+                    self.assertEqual(client.get("/api/v1/agent/status").json()["tools_count"], 10)
                     self.assertEqual(client.get("/api/v1/prices/daily/usd_yield_idr?range=1Y&currency=SGD").json()["currency"], "SGD")
                     # Dynamic multi-currency display tied to Markets FX (USD + graceful IDR fallback for unlisted FX)
                     snap_mc = client.get("/api/v1/portfolio").json()["snapshot"]

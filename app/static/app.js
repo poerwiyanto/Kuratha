@@ -774,6 +774,11 @@ async function openCopilotSettingsModal() {
       ? `(current: ${st.key_preview})`
       : '(no key configured)';
     document.getElementById('llmKeyHint').textContent = hint;
+    document.getElementById('llmBraveApiKey').value = '';
+    document.getElementById('llmClearBraveKey').checked = false;
+    document.getElementById('llmBraveKeyHint').textContent = st.brave_key_preview
+      ? `(current: ${st.brave_key_preview})`
+      : '(disabled — no key)';
     syncLlmProviderUI();
     document.getElementById('copilotSettingsModal').classList.add('open');
   } catch (err) {
@@ -2008,7 +2013,9 @@ function wireEvents() {
         model: document.getElementById('llmModel').value.trim(),
         base_url: prov === 'openai' ? document.getElementById('llmBaseUrl').value.trim() : '',
         api_key: document.getElementById('llmApiKey').value.trim() || null,
-        clear_api_key: document.getElementById('llmClearKey').checked
+        clear_api_key: document.getElementById('llmClearKey').checked,
+        brave_api_key: document.getElementById('llmBraveApiKey').value.trim() || null,
+        clear_brave_api_key: document.getElementById('llmClearBraveKey').checked
       };
       await api('/api/v1/agent/settings', { method: 'PUT', body: JSON.stringify(payload) });
       AGENT_STATUS = await api('/api/v1/agent/status');

@@ -50,6 +50,7 @@ DEFAULT_LLM_CONFIG: dict[str, Any] = {
     "model": "",
     "base_url": "",
     "api_key": "",
+    "brave_api_key": "",
 }
 
 DEFAULT_NAV_STATE: dict[str, Any] = {
@@ -438,9 +439,9 @@ class PortfolioDB:
 
     def export_all_json(self) -> dict[str, Any]:
         settings = self.get_settings()
-        # Never leak raw LLM API key in downloadable JSON backups
+        # Never leak raw LLM or Brave Search API keys in downloadable JSON backups
         if isinstance(settings.get("llm_config"), dict):
-            settings["llm_config"] = {**settings["llm_config"], "api_key": ""}
+            settings["llm_config"] = {**settings["llm_config"], "api_key": "", "brave_api_key": ""}
         return {
             "exported_at": _utc_now(),
             "holdings": self.list_holdings(),
@@ -474,6 +475,12 @@ class PortfolioDB:
             k = str(patch["api_key"]).strip()
             if k:
                 merged["api_key"] = k
+        if patch.get("clear_brave_api_key"):
+            merged["brave_api_key"] = ""
+        elif "brave_api_key" in patch and patch["brave_api_key"] is not None:
+            bk = str(patch["brave_api_key"]).strip()
+            if bk:
+                merged["brave_api_key"] = bk
         self.update_settings({"llm_config": merged})
         return merged
 

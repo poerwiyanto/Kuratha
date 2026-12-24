@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from src.agent.prompts import build_system_prompt
-from src.agent.tools import TOOL_SCHEMAS, AgentToolExecutor
+from src.agent.tools import AgentToolExecutor, get_active_tool_schemas
 from src.portfolio.core import PortfolioDB, compute_portfolio_snapshot
 
 OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -25,6 +25,7 @@ def get_llm_config(db_config: dict[str, Any] | None = None) -> dict[str, Any]:
     db_model = str(db_cfg.get("model") or "").strip()
     db_base = str(db_cfg.get("base_url") or "").strip().rstrip("/")
     db_key = str(db_cfg.get("api_key") or "").strip()
+    brave_key = str(db_cfg.get("brave_api_key") or "").strip()
 
     provider = db_prov if db_prov in ("openrouter", "openai", "gemini") else "openrouter"
     if provider == "openrouter":
@@ -38,6 +39,7 @@ def get_llm_config(db_config: dict[str, Any] | None = None) -> dict[str, Any]:
         effective_base = GEMINI_BASE_URL
 
     preview = f"{db_key[:7]}…{db_key[-4:]}" if len(db_key) >= 12 else ("••••" if db_key else "")
+    brave_preview = f"{brave_key[:7]}…{brave_key[-4:]}" if len(brave_key) >= 12 else ("••••" if brave_key else "")
     return {
         "provider": provider,
         "provider_setting": provider,
@@ -49,13 +51,16 @@ def get_llm_config(db_config: dict[str, Any] | None = None) -> dict[str, Any]:
         "key_source": "ui" if db_key else "none",
         "has_saved_key": bool(db_key),
         "key_preview": preview,
+        "brave_api_key": brave_key,
+        "has_brave_key": bool(brave_key),
+        "brave_key_preview": brave_preview,
     }
 
 
-def _to_gemini_tools() -> list[dict[str, Any]]:
-    """Convert OpenAI-style TOOL_SCHEMAS to Gemini functionDeclarations."""
+def _to_gemini_tools(tool_schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert OpenAI-style tool schemas to Gemini functionDeclarations."""
     decls = []
-    for item in TOOL_SCHEMAS:
+    for item in tool_schemas:
         fn = item["function"]
         params = json.loads(json.dumps(fn["parameters"]))
         decls.append({"name": fn["name"], "description": fn["description"], "parameters": params})
@@ -106,6 +111,7 @@ async def _call_openai_compat(
     api_key: str,
     model: str,
     messages: list[dict[str, Any]],
+    tool_schemas: list[dict[str, Any]],
     provider_label: str = "OpenAI",
     extra_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -117,7 +123,7 @@ async def _call_openai_compat(
     payload = {
         "model": model,
         "messages": messages,
-        "tools": TOOL_SCHEMAS,
+        "tools": tool_schemas,
         "tool_choice": "auto",
         "temperature": 0.2,
     }
@@ -155,13 +161,14 @@ async def _call_gemini(
     model: str,
     system_prompt: str,
     contents: list[dict[str, Any]],
+    tool_schemas: list[dict[str, Any]],
 ) -> dict[str, Any]:
     url = f"{GEMINI_BASE_URL}/{model}:generateContent"
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     payload = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
-        "tools": _to_gemini_tools(),
+        "tools": _to_gemini_tools(tool_schemas),
         "generationConfig": {"temperature": 0.2, "thinkingConfig": {"includeThoughts": True}},
     }
     resp = await client.post(url, headers=headers, json=payload)
@@ -231,7 +238,8 @@ async def run_agent_turn(
 
     snap = compute_portfolio_snapshot(db, executor.state.policy, executor.state.daily_idr)
     prof = db.get_investor_profile()
-    sys_prompt = build_system_prompt(prof, snap, snap["as_of_date"])
+    active_tools = get_active_tool_schemas(cfg["has_brave_key"])
+    sys_prompt = build_system_prompt(prof, snap, snap["as_of_date"], web_search_enabled=cfg["has_brave_key"])
 
     all_tool_logs: list[dict[str, Any]] = []
     all_charts: list[dict[str, Any]] = []
@@ -252,7 +260,7 @@ async def run_agent_turn(
 
             for _ in range(max_rounds):
                 yield {"type": "status", "message": f"Thinking ({cfg['model']})..."}
-                out = await _call_gemini(client, cfg["api_key"], cfg["model"], sys_prompt, gem_contents)
+                out = await _call_gemini(client, cfg["api_key"], cfg["model"], sys_prompt, gem_contents, active_tools)
                 if out.get("reasoning"):
                     all_reasoning.append(out["reasoning"])
                     total_reasoning_tokens += int(out.get("reasoning_tokens") or 0)
@@ -303,7 +311,7 @@ async def run_agent_turn(
 
             for _ in range(max_rounds):
                 yield {"type": "status", "message": f"Thinking ({cfg['model']})..."}
-                out = await _call_openai_compat(client, chat_url, cfg["api_key"], cfg["model"], or_msgs, provider_label=prov_lbl, extra_headers=extra_hdrs)
+                out = await _call_openai_compat(client, chat_url, cfg["api_key"], cfg["model"], or_msgs, active_tools, provider_label=prov_lbl, extra_headers=extra_hdrs)
                 if out.get("reasoning"):
                     all_reasoning.append(out["reasoning"])
                     total_reasoning_tokens += int(out.get("reasoning_tokens") or 0)

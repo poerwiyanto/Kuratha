@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.deps import CACHE_DIR, MarketState
 from app.main import create_app
 from src.agent.llm import run_agent_turn
-from src.agent.tools import AgentToolExecutor
+from src.agent.tools import AgentToolExecutor, get_active_tool_schemas
 from src.portfolio.core import PortfolioDB
 
 
@@ -125,6 +125,18 @@ class TestCopilotAgent(unittest.TestCase):
                 "currency": "SGD", "horizons": [1], "n_paths": 500,
             })
             self.assertLess(r_wt_sgd["assumptions_used"]["monthly_top_up"], 5000.0)
+
+            # Verify Brave Search tool gating & mocked execution
+            self.assertEqual(len(get_active_tool_schemas(False)), 10)
+            self.assertEqual(len(get_active_tool_schemas(True)), 11)
+            r_bs_nokey, _, _ = ex.execute("brave_web_search", {"query": "BI rate Indonesia"})
+            self.assertIn("not configured", r_bs_nokey["error"])
+            db.update_llm_settings({"brave_api_key": "BSA-test-brave-123456"})
+            mock_resp = httpx.Response(200, json={"web": {"results": [{"title": "BI Rate News", "url": "https://example.com/bi", "description": "Hold", "age": "1d"}]}})
+            with patch("src.agent.tools.httpx.get", return_value=mock_resp):
+                r_bs, _, _ = ex.execute("brave_web_search", {"query": "BI rate Indonesia", "count": 3})
+            self.assertEqual(r_bs["count"], 1)
+            self.assertEqual(r_bs["results"][0]["title"], "BI Rate News")
 
             # Verify get_chat_messages(from_latest=True) returns newest messages
             s_hist = db.create_chat_session("History Test")

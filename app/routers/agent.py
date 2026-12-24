@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from app.deps import AppContext, get_ctx, require_auth
 from src.agent.llm import get_llm_config, run_agent_turn
-from src.agent.tools import TOOL_SCHEMAS
+from src.agent.tools import get_active_tool_schemas
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -31,6 +31,8 @@ class LlmSettingsReq(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     clear_api_key: bool = False
+    brave_api_key: str | None = None
+    clear_brave_api_key: bool = False
 
 
 def _public_cfg(ctx: AppContext) -> dict[str, Any]:
@@ -45,6 +47,8 @@ def _public_cfg(ctx: AppContext) -> dict[str, Any]:
         "key_source": cfg["key_source"],
         "has_saved_key": cfg["has_saved_key"],
         "key_preview": cfg["key_preview"],
+        "has_brave_key": cfg["has_brave_key"],
+        "brave_key_preview": cfg["brave_key_preview"],
     }
 
 
@@ -54,7 +58,7 @@ def api_agent_status(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     pub = _public_cfg(ctx)
     return {
         **pub,
-        "tools_count": len(TOOL_SCHEMAS),
+        "tools_count": len(get_active_tool_schemas(pub["has_brave_key"])),
         "data_as_of": str(ctx.state.daily_idr.index[-1].date()),
         "crisis_cache_ready": not ctx.state.crisis_df.empty,
     }

@@ -10,8 +10,14 @@ def build_system_prompt(
     investor_profile: dict[str, Any],
     portfolio_summary: dict[str, Any],
     data_as_of: str,
+    web_search_enabled: bool = False,
 ) -> str:
     profile_json = json.dumps(investor_profile, indent=2)
+    web_rule = (
+        "You have `brave_web_search` enabled for up-to-date qualitative news, macro announcements (BI rate, Fed, SBN issuance/coupons), and company context. Always cite source URLs when referencing web results, and NEVER replace deterministic portfolio/market/risk tools with web numbers."
+        if web_search_enabled
+        else "Never cite web search results (web search is disabled; rely strictly on verified scheduled data sources)."
+    )
     return f"""You are an honest, disciplined personal investment analyst and Portfolio Copilot for an Indonesian investor.
 Your job is to help the user plan, manage, backtest, stress-test, and forecast their multi-asset portfolio using ONLY deterministic quantitative tools backed by trusted scheduled data (Frankfurter ECB FX, Yahoo Finance, calibrated Antam Gold, Bareksa/Bibit NAVs, and FRED macro/crisis series — latest daily data as of {data_as_of}).
 
@@ -38,5 +44,5 @@ Your job is to help the user plan, manage, backtest, stress-test, and forecast t
 5. **Mobile-Friendly Communication:**
    - Match the user's language (English or Indonesian).
    - Keep responses clear, concise, structured with compact Markdown tables and bold key numbers — easy to read on a phone screen.
-   - Never cite web search results (you rely strictly on verified scheduled data sources).
+   - {web_rule}
 """

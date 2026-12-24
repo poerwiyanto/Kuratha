@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=30" />
+  <link rel="stylesheet" href="/static/app.css?v=31" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -607,11 +607,22 @@
         <label class="fld" for="llmApiKey">API Key <span class="muted" id="llmKeyHint" style="font-weight:500;"></span></label>
         <input type="password" id="llmApiKey" placeholder="Leave blank to keep existing key" autocomplete="off" />
       </div>
-      <label class="switch-label" style="margin-bottom:16px;">
+      <label class="switch-label" style="margin-bottom:14px;">
         <input type="checkbox" id="llmClearKey" />
         <span class="switch-ui"></span>
         <span>Clear saved API key</span>
       </label>
+      <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:2px;">
+        <div class="fld-group">
+          <label class="fld" for="llmBraveApiKey">Brave Search API Key <span class="muted" id="llmBraveKeyHint" style="font-weight:500;"></span></label>
+          <input type="password" id="llmBraveApiKey" placeholder="Optional · enables live web search tool" autocomplete="off" />
+        </div>
+        <label class="switch-label" style="margin-bottom:16px;">
+          <input type="checkbox" id="llmClearBraveKey" />
+          <span class="switch-ui"></span>
+          <span>Clear saved Brave Search API key</span>
+        </label>
+      </div>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelCopilotSettingsBtn">Cancel</button>
         <button class="btn btn-primary" id="saveCopilotSettingsBtn">Save Settings</button>
@@ -628,7 +639,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=30"></script>
-  <script src="/static/app.js?v=30"></script>
+  <script src="/static/charts.js?v=31"></script>
+  <script src="/static/app.js?v=31"></script>
 </body>
 </html>

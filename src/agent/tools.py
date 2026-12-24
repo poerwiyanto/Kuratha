@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pandas as pd
 
 from src.ingestion.pipeline import add_watchlist_symbol
@@ -247,6 +248,28 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+BRAVE_SEARCH_TOOL_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "brave_web_search",
+        "description": "Search the live web via Brave Search API for up-to-date news, macro announcements (BI rate, Fed, inflation, SBN issuance/coupons), fund factsheets, and company context. Do NOT use web search for portfolio math or holdings values — use the deterministic quant tools for all numbers.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Concise web search query."},
+                "count": {"type": "integer", "description": "Number of results to return (1-10, default 5)."},
+            },
+            "required": ["query"],
+        },
+    },
+}
+
+
+def get_active_tool_schemas(has_brave_key: bool = False) -> list[dict[str, Any]]:
+    """Return the 10 core deterministic tools, plus brave_web_search when a Brave API key is configured."""
+    return [*TOOL_SCHEMAS, BRAVE_SEARCH_TOOL_SCHEMA] if has_brave_key else list(TOOL_SCHEMAS)
 
 
 class AgentToolExecutor:
@@ -681,5 +704,39 @@ class AgentToolExecutor:
                 portfolio_updated = True
                 return {"status": "saved", "investor_profile": prof}, charts, portfolio_updated
             return {"error": f"Unknown update_portfolio action: {action}"}, charts, False
+
+        if name == "brave_web_search":
+            query = str(args.get("query") or "").strip()
+            if not query:
+                return {"error": "Missing required 'query' parameter."}, charts, False
+            brave_key = str((self.db.get_llm_settings() or {}).get("brave_api_key") or "").strip()
+            if not brave_key:
+                return {
+                    "error": "Brave Search API key is not configured. Open Copilot Settings (gear icon) and add your Brave Search API key."
+                }, charts, False
+            count = min(10, max(1, int(args.get("count") or 5)))
+            try:
+                resp = httpx.get(
+                    "https://api.search.brave.com/res/v1/web/search",
+                    headers={"Accept": "application/json", "X-Subscription-Token": brave_key},
+                    params={"q": query, "count": count},
+                    timeout=15.0,
+                )
+                if resp.status_code >= 400:
+                    return {"error": f"Brave Search HTTP {resp.status_code}: {resp.text[:240]}"}, charts, False
+                data = resp.json()
+                raw_items = (data.get("web") or {}).get("results") or []
+                results = [
+                    {
+                        "title": str(it.get("title") or ""),
+                        "url": str(it.get("url") or ""),
+                        "description": str(it.get("description") or ""),
+                        "age": str(it.get("age") or ""),
+                    }
+                    for it in raw_items[:count]
+                ]
+                return {"query": query, "count": len(results), "results": results}, charts, False
+            except Exception as exc:
+                return {"error": f"Brave Search failed: {exc}"}, charts, False
 
         return {"error": f"Unknown tool: {name}"}, charts, False
