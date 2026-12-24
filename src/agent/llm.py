@@ -236,7 +236,7 @@ async def run_agent_turn(
         db.rename_chat_session(session_id, user_message.strip()[:56] or "Portfolio Chat")
     db.append_chat_message(session_id, "user", user_message)
 
-    snap = compute_portfolio_snapshot(db, executor.state.policy, executor.state.daily_idr)
+    snap = compute_portfolio_snapshot(db, executor.state.policy, executor.state.daily_idr, watchlist=executor.state.watchlist)
     prof = db.get_investor_profile()
     active_tools = get_active_tool_schemas(cfg["has_brave_key"])
     sys_prompt = build_system_prompt(prof, snap, snap["as_of_date"], web_search_enabled=cfg["has_brave_key"])

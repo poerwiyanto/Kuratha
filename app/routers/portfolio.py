@@ -19,6 +19,7 @@ from src.portfolio.core import (
     compute_portfolio_snapshot,
     compute_rebalance_plan,
     convert_daily_frame_to_currency,
+    extract_sleeve_asset_breakdown,
 )
 from src.quant.risk import compute_portfolio_risk_metrics
 
@@ -164,12 +165,14 @@ def api_portfolio_risk(currency: str = "IDR", ctx: AppContext = Depends(get_ctx)
 
     prof = ctx.db.get_investor_profile()
     fx_bk = snap.get("fx_breakdown") or {}
+    sl_bk = extract_sleeve_asset_breakdown(snap["holdings"], set(ctx.state.daily_idr.columns))
     last_dt = str(ctx.state.daily_idr.index[-1].date())
     idr_rate = float(prof.get("idr_cash_rate_pct", 3.0))
     dep_tax = float(prof.get("deposit_tax_pct", 20.0))
     w_sig = tuple((s, round(weights.get(s, 0.0), 4)) for s in SLEEVE_NAMES)
     fx_sig = tuple(sorted((k, round(v, 4)) for k, v in fx_bk.items()))
-    cache_key = ("port", basis, eff_curr, w_sig, fx_sig, round(idr_rate, 3), round(dep_tax, 2), last_dt)
+    sl_sig = tuple(sorted((sl, tuple(sorted((c, round(v, 4)) for c, v in m.items()))) for sl, m in sl_bk.items()))
+    cache_key = ("port", basis, eff_curr, w_sig, fx_sig, sl_sig, round(idr_rate, 3), round(dep_tax, 2), last_dt)
     cached = ctx.state._risk_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -189,6 +192,7 @@ def api_portfolio_risk(currency: str = "IDR", ctx: AppContext = Depends(get_ctx)
         deposit_tax_pct=dep_tax,
         fx_breakdown=fx_bk or None,
         alt_fx_series=alt_fx_ser,
+        sleeve_breakdown=sl_bk or None,
     )
     res["currency"] = eff_curr
     res["active"] = res["idr"] if eff_curr == "IDR" else (res["sgd"] or res["idr"])

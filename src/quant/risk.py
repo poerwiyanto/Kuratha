@@ -9,14 +9,14 @@ import numpy as np
 import pandas as pd
 from arch import arch_model
 
-# Map portfolio sleeves to trusted daily columns present in daily_prices_{idr,sgd}.csv
+# Map portfolio sleeves to neutral broad daily fallback columns in daily_prices_{idr,sgd}.csv
 SLEEVE_DAILY_PROXIES: dict[str, str] = {
     "fx_reserve": "fx_cash_blend_idr",
     "gold_bars": "gold_antam_idr",
     "rdpu": "rdpu_rd205",
     "corp_rdpt": "rdpt_corp_rd1763",
     "gov_bonds": "rdpt_sbn_rd13",
-    "idx_equity": "idx_quality_basket",
+    "idx_equity": "idx_jkse",
     "us_equity": "SPY",
 }
 
@@ -240,11 +240,13 @@ def _build_sleeve_returns(
     idr_cash_rate_pct: float = 3.0,
     deposit_tax_pct: float = 20.0,
     fx_breakdown: dict[str, float] | None = None,
-) -> tuple[pd.DataFrame, list[str], np.ndarray, float, list[str], dict[str, float]]:
+    sleeve_breakdown: dict[str, dict[str, float]] | None = None,
+) -> tuple[pd.DataFrame, list[str], np.ndarray, float, list[str], dict[str, float], dict[str, dict[str, float]]]:
     available: dict[str, str] = {}
     synthetic: dict[str, pd.Series] = {}
     excluded: list[str] = []
     fx_used: dict[str, float] = {}
+    proxies_used: dict[str, dict[str, float]] = {}
     for sleeve, raw_w in sleeve_weights.items():
         w = max(0.0, float(raw_w))
         if w <= 1e-6:
@@ -283,17 +285,36 @@ def _build_sleeve_returns(
                     blend = blend + wn * fx_parts[cur].reindex(idx).fillna(0.0)
                     fx_used[cur] = round(wn, 4)
                 synthetic[sleeve] = blend
+                proxies_used[sleeve] = dict(fx_used)
+                continue
+        # Prefer actual held assets inside this sleeve (any RDPU, RDPT, SBN, IDX stock, US ETF, etc.)
+        sb = (sleeve_breakdown or {}).get(sleeve) or {}
+        if sb:
+            valid_sb = {c: float(cw) for c, cw in sb.items() if float(cw) > 0 and c in daily_df.columns}
+            if valid_sb:
+                idx = daily_df.index
+                tot_sb = sum(valid_sb.values())
+                blend = pd.Series(0.0, index=idx)
+                used_map: dict[str, float] = {}
+                for c, cw in valid_sb.items():
+                    wn = cw / tot_sb
+                    blend = blend + wn * daily_df[c].pct_change().fillna(0.0).reindex(idx).fillna(0.0)
+                    used_map[c] = round(wn, 4)
+                synthetic[sleeve] = blend
+                proxies_used[sleeve] = used_map
                 continue
         col = SLEEVE_DAILY_PROXIES.get(sleeve)
         if col and col in daily_df.columns:
             available[sleeve] = col
+            proxies_used[sleeve] = {col: 1.0}
         elif sleeve == "idx_equity" and "idx_jkse" in daily_df.columns:
             available[sleeve] = "idx_jkse"
+            proxies_used[sleeve] = {"idx_jkse": 1.0}
         else:
             excluded.append(sleeve)
 
     if not available and not synthetic:
-        return pd.DataFrame(), [], np.array([], dtype=float), 0.0, excluded, fx_used
+        return pd.DataFrame(), [], np.array([], dtype=float), 0.0, excluded, fx_used, proxies_used
 
     cols = list(available.values())
     if cols:
@@ -312,7 +333,7 @@ def _build_sleeve_returns(
     raw_w = np.array([max(0.0, float(sleeve_weights.get(s, 0.0))) for s in sleeves], dtype=float)
     cov_sum = float(raw_w.sum())
     w_norm = raw_w / max(cov_sum, 1e-12)
-    return rets, sleeves, w_norm, round(cov_sum * 100.0, 1), excluded, fx_used
+    return rets, sleeves, w_norm, round(cov_sum * 100.0, 1), excluded, fx_used, proxies_used
 
 
 def compute_portfolio_risk_metrics(
@@ -325,18 +346,19 @@ def compute_portfolio_risk_metrics(
     deposit_tax_pct: float = 20.0,
     fx_breakdown: dict[str, float] | None = None,
     alt_fx_series: pd.Series | None = None,
+    sleeve_breakdown: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     """Compute portfolio daily risk metrics (IDR & SGD/selected FX), GARCH regime & Euler 95% CVaR risk share by sleeve."""
     fx_ref_ser = alt_fx_series if alt_fx_series is not None else (daily_idr["sgdidr"] if "sgdidr" in daily_idr.columns else None)
-    rets_id, sleeves, w_vec, covered_pct, excluded, fx_used = _build_sleeve_returns(
+    rets_id, sleeves, w_vec, covered_pct, excluded, fx_used, proxies_used = _build_sleeve_returns(
         daily_idr, sleeve_weights, is_sgd=False,
         idr_cash_rate_pct=idr_cash_rate_pct, deposit_tax_pct=deposit_tax_pct,
-        fx_breakdown=fx_breakdown,
+        fx_breakdown=fx_breakdown, sleeve_breakdown=sleeve_breakdown,
     )
-    rets_sg, sg_sleeves, sg_w, _, _, _ = _build_sleeve_returns(
+    rets_sg, sg_sleeves, sg_w, _, _, _, _ = _build_sleeve_returns(
         daily_sgd, sleeve_weights, is_sgd=True, sgdidr_series=fx_ref_ser,
         idr_cash_rate_pct=idr_cash_rate_pct, deposit_tax_pct=deposit_tax_pct,
-        fx_breakdown=fx_breakdown,
+        fx_breakdown=fx_breakdown, sleeve_breakdown=sleeve_breakdown,
     )
 
     if rets_id.empty or not len(sleeves):
@@ -345,6 +367,7 @@ def compute_portfolio_risk_metrics(
             "covered_weight_pct": 0.0,
             "excluded_sleeves": excluded,
             "fx_breakdown_used": fx_used,
+            "sleeve_proxies_used": proxies_used,
             "start_date": None,
             "end_date": None,
             "idr": None,
@@ -407,6 +430,7 @@ def compute_portfolio_risk_metrics(
         "covered_weight_pct": covered_pct,
         "excluded_sleeves": excluded,
         "fx_breakdown_used": fx_used,
+        "sleeve_proxies_used": proxies_used,
         "start_date": str(rets_id.index[0].date()),
         "end_date": str(rets_id.index[-1].date()),
         "idr": idr_metrics,

@@ -68,8 +68,24 @@ class TestRiskAnalytics(unittest.TestCase):
         self.assertLess(res["idr"]["max_drawdown_pct"], 0.0)
         self.assertEqual(len(res["risk_attribution"]), 6)
         self.assertTrue(any(x["sleeve"] == "cash_idr" for x in res["risk_attribution"]))
+        self.assertEqual(res["sleeve_proxies_used"]["idx_equity"], {"idx_jkse": 1.0})
         share_sum = sum(x["risk_share_pct"] for x in res["risk_attribution"])
         self.assertAlmostEqual(share_sum, 100.0, delta=0.5)
+
+        # Verify actual held assets override default sleeve benchmarks across RDPU, RDPT & IDX
+        res_custom = compute_portfolio_risk_metrics(
+            self.daily_idr, self.daily_sgd,
+            {"rdpu": 0.3, "corp_rdpt": 0.4, "idx_equity": 0.3},
+            labels_map=SLEEVE_LABELS, basis="holdings",
+            sleeve_breakdown={
+                "rdpu": {"fund_1742": 1.0},
+                "corp_rdpt": {"fund_2105": 1.0},
+                "idx_equity": {"SIDO.JK": 1.0},
+            },
+        )
+        self.assertEqual(res_custom["sleeve_proxies_used"]["rdpu"], {"fund_1742": 1.0})
+        self.assertEqual(res_custom["sleeve_proxies_used"]["corp_rdpt"], {"fund_2105": 1.0})
+        self.assertEqual(res_custom["sleeve_proxies_used"]["idx_equity"], {"SIDO.JK": 1.0})
 
     def test_03_risk_api_endpoints(self):
         with tempfile.TemporaryDirectory() as td:

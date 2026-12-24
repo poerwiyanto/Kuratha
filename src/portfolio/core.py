@@ -702,12 +702,69 @@ def compute_nav_stats(nav_state: dict[str, Any], snaps: list[dict[str, Any]]) ->
     }
 
 
+def resolve_holding_price_column(h: dict[str, Any], available_cols: set[str] | Any) -> str | None:
+    """Return the matching daily/monthly price cache column name for a holding, or None if unlisted."""
+    sym = str(h.get("symbol", "")).strip()
+    sym_u = sym.upper()
+    sleeve = h.get("sleeve", "")
+    unit = str(h.get("unit_type", "idr")).lower()
+    if unit == "idr":
+        return None
+    if unit == "sgd":
+        return "sgdidr" if "sgdidr" in available_cols else None
+    if unit == "usd":
+        return "usdidr" if "usdidr" in available_cols else None
+    if unit in EXTRA_FX_UNITS:
+        fx_col = f"{unit}idr"
+        return fx_col if fx_col in available_cols else None
+    if unit == "gram" or sleeve == "gold_bars":
+        return "gold_antam_idr" if "gold_antam_idr" in available_cols else None
+    for cand in (
+        sym,
+        sym_u,
+        f"{sym_u}.JK",
+        f"{sym.lower()}idr",
+        f"fund_{sym_u}",
+        f"rdpu_{sym.lower()}",
+        f"rdpt_corp_{sym.lower()}",
+        f"rdpt_stabil_{sym.lower()}",
+        f"rdpt_sbn_{sym.lower()}",
+    ):
+        if cand in available_cols:
+            return cand
+    return None
+
+
+def extract_sleeve_asset_breakdown(
+    holdings: list[dict[str, Any]],
+    available_cols: set[str],
+) -> dict[str, dict[str, float]]:
+    """Compute normalized per-column weights within each sleeve from actual held assets."""
+    raw: dict[str, dict[str, float]] = {}
+    for h in holdings:
+        sleeve = str(h.get("sleeve") or "")
+        if sleeve in ("cash_idr", "fx_reserve", ""):
+            continue
+        col = resolve_holding_price_column(h, available_cols)
+        if not col:
+            continue
+        val = float(h.get("market_value_idr") or 0.0)
+        if val <= 0:
+            continue
+        bucket = raw.setdefault(sleeve, {})
+        bucket[col] = bucket.get(col, 0.0) + val
+    out: dict[str, dict[str, float]] = {}
+    for sl, bucket in raw.items():
+        tot = sum(bucket.values())
+        if tot > 0:
+            out[sl] = {c: round(v / tot, 4) for c, v in sorted(bucket.items(), key=lambda kv: -kv[1])}
+    return out
+
+
 def _resolve_unit_price_idr(h: dict[str, Any], latest: dict[str, float]) -> float:
     if h.get("manual_price_idr") is not None and float(h["manual_price_idr"]) > 0:
         return float(h["manual_price_idr"])
     unit = str(h.get("unit_type", "idr")).lower()
-    sym = str(h.get("symbol", "")).strip()
-    sym_u = sym.upper()
     sleeve = h.get("sleeve", "")
 
     if unit == "idr":
@@ -724,27 +781,23 @@ def _resolve_unit_price_idr(h: dict[str, Any], latest: dict[str, float]) -> floa
     if unit == "gram" or sleeve == "gold_bars":
         return float(latest.get("gold_antam_idr", 2_386_500.0))
 
-    # Direct column match in daily_prices_idr (including auto .JK and FX pair suffixes)
-    for cand in (
-        sym,
-        sym_u,
-        f"{sym_u}.JK",
-        f"{sym.lower()}idr",
-        f"fund_{sym_u}",
-        f"rdpu_{sym.lower()}",
-        f"rdpt_corp_{sym.lower()}",
-        f"rdpt_stabil_{sym.lower()}",
-        f"rdpt_sbn_{sym.lower()}",
-    ):
-        if cand in latest and pd.notna(latest[cand]) and float(latest[cand]) > 0:
-            return float(latest[cand])
+    # Direct column match in daily_prices_idr (including auto .JK, Bareksa fund_*, and FX pair suffixes)
+    matched_col = resolve_holding_price_column(h, {k for k, v in latest.items() if pd.notna(v) and float(v) > 0})
+    if matched_col:
+        return float(latest[matched_col])
+
+    # Respect user's saved avg_cost_idr for unlisted funds/bonds before falling back to sleeve benchmark
+    avg_cost = float(h.get("avg_cost_idr") or 0.0)
+    if avg_cost > 0:
+        return avg_cost
+
     if sleeve == "rdpu":
         return float(latest.get("rdpu_rd205", 1941.0))
     if sleeve == "corp_rdpt":
         return float(latest.get("rdpt_corp_rd1763", 3520.0))
     if sleeve == "gov_bonds":
         return _safe_pos_float(latest.get("rdpt_sbn_rd13"), 56000.0)
-    return float(h.get("avg_cost_idr") or 0.0)
+    return 0.0
 
 
 def extract_fx_breakdown(holdings: list[dict[str, Any]]) -> dict[str, float]:

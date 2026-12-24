@@ -587,6 +587,7 @@ def build_custom_returns_frame(
     cache_dir: Path | None = None,
     fx_weights: dict[str, float] | None = None,
     daily_idr: pd.DataFrame | None = None,
+    sleeve_asset_weights: dict[str, dict[str, float]] | None = None,
 ) -> pd.DataFrame:
     """Build sleeve monthly returns DataFrame with exact bank FX/IDR TD rates, live multi-FX weights & optional US ETF."""
     src = ret_sgd if currency.upper() == "SGD" else ret_idr
@@ -660,14 +661,49 @@ def build_custom_returns_frame(
         # Broad market index default — never restrict IDX stocks to specific sectors
         eq_ser = src["idx_jkse"]
 
+    def _blend_sleeve_monthly(sl_key: str, fallback: pd.Series, min_months: int = 24) -> pd.Series:
+        amap = (sleeve_asset_weights or {}).get(sl_key) or {}
+        if not amap:
+            return fallback
+        parts: list[tuple[float, pd.Series]] = []
+        for col, cw in amap.items():
+            if float(cw) <= 0:
+                continue
+            ser: pd.Series | None = None
+            if col in src.columns and src[col].dropna().shape[0] >= min_months:
+                ser = src[col]
+            elif daily_idr is not None and col in daily_idr.columns:
+                sd = pd.to_numeric(daily_idr[col], errors="coerce").ffill()
+                if is_sgd_anchor and "sgdidr" in daily_idr.columns:
+                    sg_d = pd.to_numeric(daily_idr["sgdidr"], errors="coerce").ffill().replace(0.0, float("nan"))
+                    sd = sd / sg_d
+                sm = sd.resample("ME").last().pct_change().dropna()
+                if len(sm) >= min_months:
+                    ser = sm
+            if ser is not None:
+                parts.append((float(cw), ser.reindex(src.index).fillna(0.0)))
+        if not parts:
+            return fallback
+        wt = sum(w for w, _ in parts) or 1.0
+        bl = pd.Series(0.0, index=src.index)
+        for w, ser in parts:
+            bl = bl + (w / wt) * ser
+        return bl
+
+    rdpu_ser = _blend_sleeve_monthly("rdpu", src["rdpu_rd205"])
+    rdpt_ser = _blend_sleeve_monthly("corp_rdpt", src["rdpt_corp_rd1763"])
+    gov_fallback = src["rdpt_sbn_rd13"] if "rdpt_sbn_rd13" in src.columns else src["rdpt_corp_rd1763"]
+    gov_ser = _blend_sleeve_monthly("gov_bonds", gov_fallback)
+    gold_ser = _blend_sleeve_monthly("gold_bars", src["gold_antam_idr"])
+
     out = pd.DataFrame(
         {
             "cash_idr": cash_idr_ser,
             "fx_reserve": fx_ser,
-            "gold_bars": src["gold_antam_idr"],
-            "rdpu": src["rdpu_rd205"],
-            "corp_rdpt": src["rdpt_corp_rd1763"],
-            "gov_bonds": src["rdpt_sbn_rd13"] if "rdpt_sbn_rd13" in src.columns else src["rdpt_corp_rd1763"],
+            "gold_bars": gold_ser,
+            "rdpu": rdpu_ser,
+            "corp_rdpt": rdpt_ser,
+            "gov_bonds": gov_ser,
             "idx_equity": eq_ser,
         },
         index=src.index,

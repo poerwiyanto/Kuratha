@@ -17,6 +17,8 @@ from src.portfolio.core import (
     compute_nav_stats,
     compute_portfolio_snapshot,
     compute_rebalance_plan,
+    convert_daily_frame_to_currency,
+    extract_sleeve_asset_breakdown,
 )
 from src.quant.backtest import (
     analyze_correlations_and_crash_behavior,
@@ -443,6 +445,7 @@ class AgentToolExecutor:
             need_us = w.get("us_equity", 0.0) > 0
             idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap)
             us_ticker = auto_us if need_us else None
+            sl_bk = extract_sleeve_asset_breakdown(snap["holdings"], set(self.state.daily_idr.columns))
 
             ret_df = build_custom_returns_frame(
                 self.state.ret_idr,
@@ -459,6 +462,7 @@ class AgentToolExecutor:
                 cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"],
                 daily_idr=self.state.daily_idr,
+                sleeve_asset_weights=sl_bk or None,
             )
             active_cols = [c for c in w.keys() if c in ret_df.columns]
             ret_df = ret_df[active_cols]
@@ -539,6 +543,7 @@ class AgentToolExecutor:
             w = self._resolve_weights(args.get("weights"))
             pdef = self._profile_defaults(args)
             snap_bt = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            sl_bk_bt = extract_sleeve_asset_breakdown(snap_bt["holdings"], set(self.state.daily_idr.columns))
             need_us = w.get("us_equity", 0.0) > 0
             idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_bt)
             us_ticker = auto_us if need_us else None
@@ -548,7 +553,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=us_ticker, cache_dir=self.cache_dir,
-                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr, sleeve_asset_weights=sl_bk_bt or None,
             )
             df_sg = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "SGD",
@@ -556,7 +561,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=us_ticker, cache_dir=self.cache_dir,
-                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr, sleeve_asset_weights=sl_bk_bt or None,
             )
             res = run_historical_backtest(
                 df_id, df_sg, w,
@@ -585,6 +590,7 @@ class AgentToolExecutor:
         if name == "analyze_correlations_and_tail_risk":
             pdef = self._profile_defaults(args)
             snap_cr = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            sl_bk_cr = extract_sleeve_asset_breakdown(snap_cr["holdings"], set(self.state.daily_idr.columns))
             inc_us = bool(args.get("include_us_equity", True))
             idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_cr)
             df_id = build_custom_returns_frame(
@@ -593,7 +599,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=auto_us if inc_us else None, cache_dir=self.cache_dir,
-                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr, sleeve_asset_weights=sl_bk_cr or None,
             )
             df_sg = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "SGD",
@@ -601,7 +607,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=auto_us if inc_us else None, cache_dir=self.cache_dir,
-                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr, sleeve_asset_weights=sl_bk_cr or None,
             )
             res = analyze_correlations_and_crash_behavior(df_id, df_sg, labels_map=SLEEVE_LABELS)
             charts.append({"type": "correlation", "title": "Monthly Correlation Matrix (IDR, 2010–2026)", "data": res})
@@ -619,10 +625,18 @@ class AgentToolExecutor:
 
         if name == "get_daily_risk_metrics":
             asset_key = str(args.get("asset_key") or "").strip()
+            snap_rk = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            fx_rates = snap_rk.get("fx_rates") or {"IDR": 1.0}
+            req_curr = str(args.get("currency") or "IDR").strip().upper()
             if asset_key:
-                curr = "SGD" if str(args.get("currency", "IDR")).upper() == "SGD" else "IDR"
-                is_fx_pair = asset_key not in self.state.daily_sgd.columns
-                df = self.state.daily_idr if (curr == "IDR" or is_fx_pair) else self.state.daily_sgd
+                # Never divide FX pair quotes (e.g. sgdidr) into a flat 1.0 series
+                is_fx_pair = asset_key.lower().endswith("idr") and not asset_key.startswith("gold_") and asset_key not in ("fx_cash_blend_idr", "fx_yield_blend_idr")
+                if is_fx_pair or req_curr == "IDR":
+                    df, eff_curr = self.state.daily_idr, "IDR"
+                elif req_curr == "SGD":
+                    df, eff_curr = self.state.daily_sgd, "SGD"
+                else:
+                    df, eff_curr, _ = convert_daily_frame_to_currency(self.state.daily_idr, req_curr, fx_rates)
                 if asset_key not in df.columns:
                     return {"error": f"Asset '{asset_key}' not found in daily price cache."}, charts, False
                 s = df[asset_key].dropna()
@@ -639,36 +653,44 @@ class AgentToolExecutor:
                     s = s.loc[s.index[-1] - offsets[range_u] :]
                 return {
                     "asset_key": asset_key,
-                    "currency": "IDR" if is_fx_pair else curr,
+                    "currency": eff_curr,
                     "range": range_u,
                     "risk": compute_series_risk_metrics(s),
                 }, charts, False
 
-            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
-            if float(snap["total_market_idr"]) > 0:
-                weights = {s["sleeve"]: float(s["current_pct"]) / 100.0 for s in snap["sleeves"]}
+            if float(snap_rk["total_market_idr"]) > 0:
+                weights = {s["sleeve"]: float(s["current_pct"]) / 100.0 for s in snap_rk["sleeves"]}
                 basis = "holdings"
             else:
                 raw_tw = self.db.get_settings()["target_weights"]
                 weights = {k: float(raw_tw.get(k, 0.0)) for k in SLEEVE_NAMES}
                 basis = "target"
             prof = self.db.get_investor_profile()
+            sl_bk_rk = extract_sleeve_asset_breakdown(snap_rk["holdings"], set(self.state.daily_idr.columns))
+            alt_df = self.state.daily_sgd
+            alt_fx_ser = None
+            eff_curr = req_curr if req_curr in fx_rates else "IDR"
+            if eff_curr not in ("IDR", "SGD"):
+                alt_df, _, alt_fx_ser = convert_daily_frame_to_currency(self.state.daily_idr, eff_curr, fx_rates)
             res = compute_portfolio_risk_metrics(
                 self.state.daily_idr,
-                self.state.daily_sgd,
+                alt_df,
                 weights,
                 labels_map=SLEEVE_LABELS,
                 basis=basis,
                 idr_cash_rate_pct=float(prof.get("idr_cash_rate_pct", 3.0)),
                 deposit_tax_pct=float(prof.get("deposit_tax_pct", 20.0)),
-                fx_breakdown=(snap.get("fx_breakdown") or None),
+                fx_breakdown=(snap_rk.get("fx_breakdown") or None),
+                alt_fx_series=alt_fx_ser,
+                sleeve_breakdown=sl_bk_rk or None,
             )
+            res["currency"] = eff_curr
             return res, charts, False
 
         if name == "manage_nav_and_transactions":
             action = str(args.get("action") or "").strip()
             if action == "get_nav":
-                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
                 nav_state = self.db.get_nav_state()
                 if nav_state.get("locked"):
                     self.db.record_nav_snapshot(snap["as_of_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]))
@@ -679,7 +701,7 @@ class AgentToolExecutor:
                     "recent_snapshots": snaps[-30:],
                 }, charts, False
             if action == "lock_nav":
-                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
                 dt = str(args.get("base_date") or snap["as_of_date"]).strip()
                 base_nav = float(args.get("base_nav") or 100.0)
                 st = self.db.lock_initial_nav(dt, float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), base_nav=base_nav)
@@ -695,7 +717,7 @@ class AgentToolExecutor:
                 if self.db.get_nav_state().get("locked"):
                     delta = float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (-float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
                     if delta != 0.0:
-                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
                         row = self.db.record_nav_snapshot(tx["tx_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), cash_flow_delta_idr=delta)
                         if row:
                             ud = float(row.get("unit_delta_applied") or 0.0)
@@ -714,7 +736,7 @@ class AgentToolExecutor:
                     delta = -float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
                     stored_ud = float(tx.get("unit_delta") or 0.0)
                     if delta != 0.0 or abs(stored_ud) > 0:
-                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
                         self.db.record_nav_snapshot(
                             tx["tx_date"],
                             float(snap["total_market_idr"]),
