@@ -83,7 +83,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "description": "List of investment horizons in years, e.g. [1, 3, 5, 10] or [10].",
                     },
                     "currency": {"type": "string", "enum": ["IDR", "SGD"], "description": "Display currency (default IDR)."},
-                    "fx_sgd_weight": {"type": "number", "description": "Fraction of FX sleeve in SGD (0.0-1.0, e.g. 0.50 or 0.70). Defaults to Investor Profile."},
+                    "fx_sgd_weight": {"type": "number", "description": "Optional what-if override for SGD share of FX sleeve (0.0-1.0). Leave omitted to auto-match all currencies in actual FX Reserve holdings."},
                     "fx_sgd_rate_pct": {"type": "number", "description": "Gross annual SGD deposit interest rate % (e.g. 0.25 or 0.0). Defaults to Investor Profile."},
                     "fx_usd_rate_pct": {"type": "number", "description": "Gross annual USD deposit interest rate % (e.g. 2.50 or 0.0). Defaults to Investor Profile."},
                     "deposit_tax_pct": {"type": "number", "description": "Tax on bank deposit interest % (default 20.0)."},
@@ -189,7 +189,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "holding_id": {"type": "integer", "description": "For delete_holding."},
                     "target_weights": {"type": "object", "description": "For set_target_weights: map of sleeve -> decimal weight (e.g. {'fx_reserve':0.25, 'gold_bars':0.25, ...})."},
-                    "profile_patch": {"type": "object", "description": "For update_investor_profile: partial fields like fx_sgd_weight, fx_sgd_rate_pct, fx_usd_rate_pct, idr_cash_rate_pct, deposit_tax_pct, physical_gold_only, monthly_top_up_idr, horizon_years, banks_rule, notes."},
+                    "profile_patch": {"type": "object", "description": "For update_investor_profile: partial fields like fx_sgd_rate_pct, fx_usd_rate_pct, idr_cash_rate_pct, deposit_tax_pct, physical_gold_only, monthly_top_up_idr, horizon_years, banks_rule, notes. (FX currency weights are auto-derived from live FX Reserve holdings.)"},
                 },
                 "required": ["action"],
             },
@@ -270,8 +270,24 @@ class AgentToolExecutor:
 
     def _profile_defaults(self, args: dict[str, Any]) -> dict[str, Any]:
         prof = self.db.get_investor_profile()
+        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+        live_fx = snap.get("fx_breakdown") or {}
+        if args.get("fx_sgd_weight") is not None:
+            sw = min(1.0, max(0.0, float(args["fx_sgd_weight"])))
+            fx_weights = {k: v for k, v in (("sgd", sw), ("usd", 1.0 - sw)) if v > 0}
+            fx_source = "what_if_override"
+        elif live_fx:
+            fx_weights = dict(live_fx)
+            fx_source = "live_holdings"
+        else:
+            sw = 0.50
+            fx_weights = {"sgd": 0.50, "usd": 0.50}
+            fx_source = "default_50_50"
+        sgd_share = float(fx_weights.get("sgd", 0.0))
         return {
-            "fx_sgd_weight": float(args.get("fx_sgd_weight", prof.get("fx_sgd_weight", 0.50))),
+            "fx_weights": fx_weights,
+            "fx_source": fx_source,
+            "fx_sgd_weight": sgd_share,
             "fx_sgd_rate_pct": float(args.get("fx_sgd_rate_pct", prof.get("fx_sgd_rate_pct", 0.25))),
             "fx_usd_rate_pct": float(args.get("fx_usd_rate_pct", prof.get("fx_usd_rate_pct", 2.50))),
             "idr_cash_rate_pct": float(args.get("idr_cash_rate_pct", prof.get("idr_cash_rate_pct", 3.00))),
@@ -360,6 +376,8 @@ class AgentToolExecutor:
                 idx_mode=str(args.get("idx_mode", "bank_consumer")),
                 us_ticker=us_ticker,
                 cache_dir=self.cache_dir,
+                fx_weights=pdef["fx_weights"],
+                daily_idr=self.state.daily_idr,
             )
             active_cols = [c for c in w.keys() if c in ret_df.columns]
             ret_df = ret_df[active_cols]
@@ -420,23 +438,16 @@ class AgentToolExecutor:
                 )
             # Strip large raw bin arrays from LLM text context to keep token usage lean
             llm_res = {k: v for k, v in res.items() if k not in ("histogram", "fan_chart")}
-            fx_bk = snap.get("fx_breakdown") or {}
-            extra_fx_held = [k.upper() for k in fx_bk.keys() if k not in ("sgd", "usd")]
             llm_res["assumptions_used"] = {
                 "weights_pct": {k: round(v * 100.0, 1) for k, v in w.items()},
                 "initial_lump_sum": init_amt,
                 "monthly_top_up": mo_top,
-                "fx_sgd_weight": pdef["fx_sgd_weight"],
+                "fx_weights_used": pdef["fx_weights"],
+                "fx_source": pdef["fx_source"],
                 "fx_sgd_rate_pct": pdef["fx_sgd_rate_pct"],
                 "fx_usd_rate_pct": pdef["fx_usd_rate_pct"],
                 "deposit_tax_pct": pdef["deposit_tax_pct"],
                 "realistic_haircuts_applied": bool(haircuts),
-                "fx_breakdown_live": fx_bk,
-                **(
-                    {"fx_proxy_note": f"Long-horizon Wind Tunnel models FX sleeve via SGD/USD; extra live currencies ({', '.join(extra_fx_held)}) are tracked daily in get_daily_risk_metrics."}
-                    if extra_fx_held
-                    else {}
-                ),
             }
             return llm_res, charts, False
 
@@ -452,6 +463,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             df_sg = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "SGD",
@@ -459,6 +471,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             res = run_historical_backtest(
                 df_id, df_sg, w,
@@ -494,6 +507,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             df_sg = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "SGD",
@@ -501,6 +515,7 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
                 idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+                fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             res = analyze_correlations_and_crash_behavior(df_id, df_sg, labels_map=SLEEVE_LABELS)
             charts.append({"type": "correlation", "title": "Monthly Correlation Matrix (IDR, 2010–2026)", "data": res})

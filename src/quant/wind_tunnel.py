@@ -585,21 +585,55 @@ def build_custom_returns_frame(
     idx_tickers: list[str] | None = None,
     us_ticker: str | None = "SPY",
     cache_dir: Path | None = None,
+    fx_weights: dict[str, float] | None = None,
+    daily_idr: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Build sleeve monthly returns DataFrame with exact bank FX/IDR TD rates & optional US ETF."""
+    """Build sleeve monthly returns DataFrame with exact bank FX/IDR TD rates, live multi-FX weights & optional US ETF."""
     src = ret_sgd if currency.upper() == "SGD" else ret_idr
-    s_w = min(1.0, max(0.0, float(fx_sgd_weight)))
-    u_w = 1.0 - s_w
+    is_sgd_anchor = currency.upper() == "SGD"
     tax_mult = max(0.0, 1.0 - float(deposit_tax_pct) / 100.0)
 
-    if use_market_fx_yield and "sgd_yield_idr" in src.columns and "usd_yield_idr" in src.columns:
-        fx_ser = s_w * src["sgd_yield_idr"] + u_w * src["usd_yield_idr"]
+    # Resolve multi-currency FX weights (defaulting to SGD/USD split when fx_weights is empty)
+    if fx_weights:
+        raw_fx = {str(k).strip().lower(): max(0.0, float(v)) for k, v in fx_weights.items() if float(v) > 0}
     else:
-        sgd_m = (1.0 + max(0.0, float(fx_sgd_rate_pct)) * tax_mult / 100.0) ** (1.0 / 12.0) - 1.0
-        usd_m = (1.0 + max(0.0, float(fx_usd_rate_pct)) * tax_mult / 100.0) ** (1.0 / 12.0) - 1.0
-        sgd_cash = src["sgd_cash_idr"] if "sgd_cash_idr" in src.columns else pd.Series(0.0, index=src.index)
-        usd_cash = src["usd_cash_idr"] if "usd_cash_idr" in src.columns else pd.Series(0.0, index=src.index)
-        fx_ser = s_w * ((1.0 + sgd_cash) * (1.0 + sgd_m) - 1.0) + u_w * ((1.0 + usd_cash) * (1.0 + usd_m) - 1.0)
+        raw_fx = {}
+    if not raw_fx:
+        s_w = min(1.0, max(0.0, float(fx_sgd_weight)))
+        raw_fx = {k: v for k, v in (("sgd", s_w), ("usd", 1.0 - s_w)) if v > 0}
+
+    sgd_m = (1.0 + max(0.0, float(fx_sgd_rate_pct)) * tax_mult / 100.0) ** (1.0 / 12.0) - 1.0
+    usd_m = (1.0 + max(0.0, float(fx_usd_rate_pct)) * tax_mult / 100.0) ** (1.0 / 12.0) - 1.0
+
+    fx_parts: list[tuple[float, pd.Series]] = []
+    for cur, w_val in raw_fx.items():
+        if cur == "sgd":
+            if use_market_fx_yield and "sgd_yield_idr" in src.columns:
+                fx_parts.append((w_val, src["sgd_yield_idr"].reindex(src.index).fillna(0.0)))
+            else:
+                sgd_cash = src["sgd_cash_idr"].reindex(src.index).fillna(0.0) if "sgd_cash_idr" in src.columns else pd.Series(0.0, index=src.index)
+                fx_parts.append((w_val, (1.0 + sgd_cash) * (1.0 + sgd_m) - 1.0))
+        elif cur == "usd":
+            if use_market_fx_yield and "usd_yield_idr" in src.columns:
+                fx_parts.append((w_val, src["usd_yield_idr"].reindex(src.index).fillna(0.0)))
+            else:
+                usd_cash = src["usd_cash_idr"].reindex(src.index).fillna(0.0) if "usd_cash_idr" in src.columns else pd.Series(0.0, index=src.index)
+                fx_parts.append((w_val, (1.0 + usd_cash) * (1.0 + usd_m) - 1.0))
+        elif daily_idr is not None and f"{cur}idr" in daily_idr.columns:
+            ser_d = pd.to_numeric(daily_idr[f"{cur}idr"], errors="coerce").ffill()
+            if is_sgd_anchor and "sgdidr" in daily_idr.columns:
+                sgd_d = pd.to_numeric(daily_idr["sgdidr"], errors="coerce").ffill().replace(0.0, float("nan"))
+                ser_d = ser_d / sgd_d
+            ser_m = ser_d.resample("ME").last().pct_change().reindex(src.index).fillna(0.0)
+            fx_parts.append((w_val, ser_m))
+
+    if fx_parts:
+        w_tot = sum(w for w, _ in fx_parts) or 1.0
+        fx_ser = pd.Series(0.0, index=src.index)
+        for w_val, ser in fx_parts:
+            fx_ser = fx_ser + (w_val / w_tot) * ser
+    else:
+        fx_ser = pd.Series(0.0, index=src.index)
 
     # IDR bank cash / time deposit (taxed at deposit_tax_pct); converted to SGD when anchored in SGD
     idr_m = (1.0 + max(0.0, float(idr_cash_rate_pct)) * tax_mult / 100.0) ** (1.0 / 12.0) - 1.0

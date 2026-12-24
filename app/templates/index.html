@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=27" />
+  <link rel="stylesheet" href="/static/app.css?v=28" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -287,7 +287,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Investor Profile &amp; Bank Rules <button type="button" class="info-btn" data-tip-title="Investor Profile &amp; Bank Rules" data-tip="Your saved personal constraints — FX split, exact bank deposit rates, deposit tax, monthly top-up, horizon, and gold rules. Copilot reads these automatically before every forecast, backtest, and rebalance plan." aria-label="About Investor Profile">i</button></h2>
+              <h2 class="card-title">Investor Profile &amp; Bank Rules <button type="button" class="info-btn" data-tip-title="Investor Profile &amp; Bank Rules" data-tip="Your saved personal constraints — exact bank deposit rates, deposit tax, monthly top-up, horizon, and gold rules. FX currency proportions are automatically synced from your live FX Reserve holdings. Copilot reads these before every forecast, backtest, and rebalance plan." aria-label="About Investor Profile">i</button></h2>
               <p class="card-sub">Automatically applied by Copilot in every simulation</p>
             </div>
             <div class="btn-group">
@@ -299,11 +299,11 @@
             <div class="fld-group"><label class="fld" for="profIdrRate">IDR Bank TD Rate (%/yr)</label><input type="number" id="profIdrRate" min="0" max="20" step="0.05" /></div>
             <div class="fld-group"><label class="fld" for="profSgdRate">SGD Bank TD Rate (%/yr)</label><input type="number" id="profSgdRate" min="0" max="20" step="0.05" /></div>
             <div class="fld-group"><label class="fld" for="profUsdRate">USD Bank TD Rate (%/yr)</label><input type="number" id="profUsdRate" min="0" max="20" step="0.05" /></div>
-            <div class="fld-group"><label class="fld" for="profSgdW">SGD Share of FX (%)</label><input type="number" id="profSgdW" min="0" max="100" step="5" /></div>
             <div class="fld-group"><label class="fld" for="profTax">Deposit Tax (%)</label><input type="number" id="profTax" min="0" max="50" step="1" /></div>
             <div class="fld-group"><label class="fld" for="profTopUp">Monthly Top-Up (Rp)</label><input type="number" id="profTopUp" min="0" step="500000" /></div>
             <div class="fld-group"><label class="fld" for="profHorizon">Horizon (Years)</label><input type="number" id="profHorizon" min="1" max="30" /></div>
           </div>
+          <div class="muted" id="profFxMixHint" style="font-size:11.5px;margin:-2px 0 10px;"></div>
           <div class="toggle-row">
             <label class="switch-label">
               <input type="checkbox" id="profPhysicalGoldOnly" />
@@ -625,7 +625,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=27"></script>
-  <script src="/static/app.js?v=27"></script>
+  <script src="/static/charts.js?v=28"></script>
+  <script src="/static/app.js?v=28"></script>
 </body>
 </html>

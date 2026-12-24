@@ -49,7 +49,6 @@ class SettingsReq(BaseModel):
 
 
 class ProfileReq(BaseModel):
-    fx_sgd_weight: float | None = Field(default=None, ge=0.0, le=1.0)
     fx_sgd_rate_pct: float | None = Field(default=None, ge=0.0, le=20.0)
     fx_usd_rate_pct: float | None = Field(default=None, ge=0.0, le=20.0)
     idr_cash_rate_pct: float | None = Field(default=None, ge=0.0, le=20.0)

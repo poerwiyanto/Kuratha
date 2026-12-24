@@ -30,7 +30,6 @@ SLEEVE_LABELS = {
 }
 
 DEFAULT_INVESTOR_PROFILE: dict[str, Any] = {
-    "fx_sgd_weight": 0.50,
     "fx_sgd_rate_pct": 0.25,
     "fx_usd_rate_pct": 2.50,
     "idr_cash_rate_pct": 3.00,

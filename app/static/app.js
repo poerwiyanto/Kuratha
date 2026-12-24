@@ -575,7 +575,6 @@ function renderPortfolioLedger() {
   }
 
   // Populate Investor Profile form
-  document.getElementById('profSgdW').value = Math.round((prof.fx_sgd_weight ?? 0.5) * 100);
   document.getElementById('profIdrRate').value = prof.idr_cash_rate_pct ?? 3.00;
   document.getElementById('profSgdRate').value = prof.fx_sgd_rate_pct ?? 0.25;
   document.getElementById('profUsdRate').value = prof.fx_usd_rate_pct ?? 2.50;
@@ -585,6 +584,14 @@ function renderPortfolioLedger() {
   document.getElementById('profPhysicalGoldOnly').checked = prof.physical_gold_only !== false;
   document.getElementById('profBanks').value = prof.banks_rule || 'OJK-regulated / LPS-insured banks';
   document.getElementById('profNotes').value = prof.notes || '';
+  const fxHintEl = document.getElementById('profFxMixHint');
+  if (fxHintEl) {
+    const fxBk = s.fx_breakdown || {};
+    const fxEntries = Object.entries(fxBk);
+    fxHintEl.textContent = fxEntries.length
+      ? `FX simulation mix (auto-synced from holdings): ${fxEntries.map(([c, w]) => `${c.toUpperCase()} ${(Number(w) * 100).toFixed(1)}%`).join(' · ')}`
+      : 'FX simulation mix: no FX Reserve holdings yet (defaults to 50% SGD / 50% USD).';
+  }
   renderPortfolioRisk();
   renderNavCard();
   renderTxCard();
@@ -1511,11 +1518,9 @@ function wireEvents() {
 
   document.getElementById('saveProfileBtn').addEventListener('click', async () => {
     try {
-      const sgdPct = Math.min(100, Math.max(0, numVal('profSgdW', 50)));
       await api('/api/v1/profile', {
         method: 'PUT',
         body: JSON.stringify({
-          fx_sgd_weight: sgdPct / 100,
           idr_cash_rate_pct: Math.max(0, numVal('profIdrRate', 3.0)),
           fx_sgd_rate_pct: Math.max(0, numVal('profSgdRate', 0.25)),
           fx_usd_rate_pct: Math.max(0, numVal('profUsdRate', 2.50)),

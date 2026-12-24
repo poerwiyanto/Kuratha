@@ -57,8 +57,12 @@ def migrate(db_path: Path) -> None:
         row = conn.execute("SELECT value_json FROM app_settings WHERE key='investor_profile'").fetchone()
         if row:
             prof = json.loads(row["value_json"])
-            if "never_sell_gold" in prof:
-                prof.pop("never_sell_gold", None)
+            changed = False
+            for legacy_k in ("never_sell_gold", "fx_sgd_weight"):
+                if legacy_k in prof:
+                    prof.pop(legacy_k, None)
+                    changed = True
+            if changed:
                 conn.execute(
                     "UPDATE app_settings SET value_json=? WHERE key='investor_profile'",
                     (json.dumps(prof),),
