@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=28" />
+  <link rel="stylesheet" href="/static/app.css?v=29" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -421,7 +421,10 @@
             <option value="us_equity">US / Global ETFs</option>
           </select>
         </div>
-        <div class="fld-group"><label class="fld" for="hSymbol">Symbol</label><input type="text" id="hSymbol" placeholder="e.g. BBCA.JK, RD205, SGD" /></div>
+        <div class="fld-group"><label class="fld" for="hSymbolSelect">Asset / Symbol</label>
+          <select id="hSymbolSelect"></select>
+          <input type="text" id="hSymbol" placeholder="Custom symbol (e.g. ORI025, VOO, BCA_TD)" style="display:none;margin-top:6px;" />
+        </div>
         <div class="fld-group"><label class="fld" for="hName">Display Name</label><input type="text" id="hName" placeholder="e.g. Bank Central Asia" /></div>
         <div class="fld-group"><label class="fld" for="hPlatform">Platform</label><input type="text" id="hPlatform" value="Bareksa" /></div>
         <div class="fld-group"><label class="fld" for="hQty" id="hQtyLabel">Shares</label><input type="number" id="hQty" value="100" step="any" min="0" inputmode="decimal" /></div>
@@ -625,7 +628,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=28"></script>
-  <script src="/static/app.js?v=28"></script>
+  <script src="/static/charts.js?v=29"></script>
+  <script src="/static/app.js?v=29"></script>
 </body>
 </html>

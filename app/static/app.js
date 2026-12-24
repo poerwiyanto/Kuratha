@@ -792,6 +792,177 @@ const SLEEVE_DEFAULT_UNIT = {
   us_equity: 'share'
 };
 
+const EXTRA_FX_PRESETS = ['EUR', 'AUD', 'JPY', 'GBP', 'CHF', 'MYR', 'CNY', 'HKD'];
+let LAST_AUTO_HOLDING_NAME = '';
+let HOLDING_PRICE_MAP = {};
+
+function getHoldingSymbolOptions(sleeve) {
+  const cats = (PRICES_DATA && PRICES_DATA.categories) || [];
+  const byKey = {};
+  cats.forEach(c => { byKey[c.key] = c.items || []; });
+
+  if (sleeve === 'rdpu') {
+    return (byKey.rdpu || []).map(it => ({
+      symbol: String(it.symbol),
+      name: String(it.name || it.symbol).replace(/\s*\([^)]*\)\s*$/, '').trim() || String(it.symbol),
+      label: `${it.name} · ${it.symbol}`,
+      price: it.latest_price,
+      priceUnit: 'unit'
+    }));
+  }
+  if (sleeve === 'corp_rdpt') {
+    return (byKey.corp_rdpt || []).map(it => ({
+      symbol: String(it.symbol),
+      name: String(it.name || it.symbol).replace(/\s*\([^)]*\)\s*$/, '').trim() || String(it.symbol),
+      label: `${it.name} · ${it.symbol}`,
+      price: it.latest_price,
+      priceUnit: 'unit'
+    }));
+  }
+  if (sleeve === 'idx_equity') {
+    return (byKey.idx_stocks || [])
+      .filter(it => it.key !== 'idx_jkse' && it.symbol !== '^JKSE')
+      .map(it => ({
+        symbol: String(it.symbol),
+        name: it.sub && !/yahoo/i.test(it.sub) ? `${it.sub} (${it.symbol.replace(/\.JK$/i, '')})` : String(it.name || it.symbol),
+        label: `${it.sub && !/yahoo/i.test(it.sub) ? it.sub + ' · ' : ''}${it.symbol}`,
+        price: it.latest_price,
+        priceUnit: 'share'
+      }));
+  }
+  if (sleeve === 'us_equity') {
+    return (byKey.us_etfs || []).map(it => ({
+      symbol: String(it.symbol),
+      name: String(it.name || it.symbol),
+      label: `${it.name} · ${it.symbol}`,
+      price: it.latest_price,
+      priceUnit: 'share'
+    }));
+  }
+  if (sleeve === 'fx_reserve') {
+    const out = [];
+    const seen = new Set();
+    (byKey.forex || []).forEach(it => {
+      const code = String(it.symbol || '').toUpperCase().replace('/IDR', '').trim();
+      if (!code || seen.has(code)) return;
+      seen.add(code);
+      out.push({
+        symbol: code,
+        name: `${code} Cash / Deposit`,
+        label: `${it.name} · ${code}`,
+        price: it.latest_price,
+        priceUnit: code.toLowerCase(),
+        unit: code.toLowerCase()
+      });
+    });
+    EXTRA_FX_PRESETS.forEach(code => {
+      if (seen.has(code)) return;
+      out.push({
+        symbol: code,
+        name: `${code} Cash / Deposit`,
+        label: `${code} / IDR (auto ECB FX) · ${code}`,
+        price: null,
+        unit: code.toLowerCase()
+      });
+    });
+    return out;
+  }
+  if (sleeve === 'gold_bars') {
+    const antam = (byKey.gold || []).find(it => it.key === 'gold_antam_idr');
+    return [{
+      symbol: 'GOLD_ANTAM',
+      name: 'Antam Gold Bars',
+      label: 'Antam Gold Bars · GOLD_ANTAM',
+      price: antam ? antam.latest_price : null,
+      priceUnit: 'gram'
+    }];
+  }
+  if (sleeve === 'gov_bonds') {
+    return [
+      { symbol: 'RD13', name: 'ABF Indonesia Bond Index Fund (SBN)', label: 'ABF Indonesia Bond Index (SBN proxy) · RD13', price: null, priceUnit: 'unit' }
+    ];
+  }
+  if (sleeve === 'cash_idr') {
+    return [
+      { symbol: 'IDR', name: 'IDR Cash / Deposito', label: 'IDR Cash / Deposito · IDR', price: 1, priceUnit: 'idr' }
+    ];
+  }
+  return [];
+}
+
+function populateHoldingSymbolSelect(sleeve, preferredSymbol = '', isExisting = false) {
+  const sel = document.getElementById('hSymbolSelect');
+  const inp = document.getElementById('hSymbol');
+  const nameEl = document.getElementById('hName');
+  const opts = getHoldingSymbolOptions(sleeve);
+  HOLDING_PRICE_MAP = {};
+  opts.forEach(o => { HOLDING_PRICE_MAP[o.symbol.toUpperCase()] = o; });
+
+  sel.innerHTML = opts.map(o => `<option value="${escHtml(o.symbol)}">${escHtml(o.label)}</option>`).join('')
+    + '<option value="__custom__">Custom / unlisted symbol…</option>';
+
+  const prefU = (preferredSymbol || '').trim().toUpperCase();
+  const matched = opts.find(o => o.symbol.toUpperCase() === prefU || (sleeve === 'idx_equity' && o.symbol.toUpperCase() === `${prefU}.JK`));
+
+  if (matched) {
+    sel.value = matched.symbol;
+    inp.value = matched.symbol;
+    inp.style.display = 'none';
+    if (!isExisting && (!nameEl.value.trim() || nameEl.value.trim() === LAST_AUTO_HOLDING_NAME)) {
+      nameEl.value = matched.name;
+      LAST_AUTO_HOLDING_NAME = matched.name;
+    }
+    if (sleeve === 'fx_reserve' && matched.unit) {
+      document.getElementById('hUnit').value = matched.unit;
+    }
+  } else if (preferredSymbol) {
+    sel.value = '__custom__';
+    inp.value = preferredSymbol;
+    inp.style.display = 'block';
+  } else if (opts.length) {
+    sel.value = opts[0].symbol;
+    inp.value = opts[0].symbol;
+    inp.style.display = 'none';
+    if (!nameEl.value.trim() || nameEl.value.trim() === LAST_AUTO_HOLDING_NAME) {
+      nameEl.value = opts[0].name;
+      LAST_AUTO_HOLDING_NAME = opts[0].name;
+    }
+    if (sleeve === 'fx_reserve' && opts[0].unit) {
+      document.getElementById('hUnit').value = opts[0].unit;
+    }
+  } else {
+    sel.value = '__custom__';
+    inp.value = '';
+    inp.style.display = 'block';
+  }
+}
+
+function handleHoldingSymbolSelectChange() {
+  const sel = document.getElementById('hSymbolSelect');
+  const inp = document.getElementById('hSymbol');
+  const nameEl = document.getElementById('hName');
+  const sleeve = document.getElementById('hSleeve').value;
+  if (sel.value === '__custom__') {
+    inp.style.display = 'block';
+    inp.value = '';
+    inp.focus();
+  } else {
+    inp.style.display = 'none';
+    inp.value = sel.value;
+    const meta = HOLDING_PRICE_MAP[sel.value.toUpperCase()];
+    if (meta) {
+      if (!nameEl.value.trim() || nameEl.value.trim() === LAST_AUTO_HOLDING_NAME) {
+        nameEl.value = meta.name;
+        LAST_AUTO_HOLDING_NAME = meta.name;
+      }
+      if (sleeve === 'fx_reserve' && meta.unit) {
+        document.getElementById('hUnit').value = meta.unit;
+      }
+    }
+  }
+  updateCostHint();
+}
+
 function syncHoldingUnitForSleeve(forceDefault = false) {
   const sleeve = document.getElementById('hSleeve').value;
   const unitSel = document.getElementById('hUnit');
@@ -805,15 +976,23 @@ function syncHoldingUnitForSleeve(forceDefault = false) {
       unitSel.value = SLEEVE_DEFAULT_UNIT[sleeve];
     }
   }
+  if (forceDefault) {
+    LAST_AUTO_HOLDING_NAME = '';
+    document.getElementById('hName').value = '';
+    populateHoldingSymbolSelect(sleeve, '', false);
+  }
   updateCostHint();
 }
 
-function openHoldingModal(existing = null) {
+async function openHoldingModal(existing = null) {
+  if (!PRICES_DATA) {
+    try { PRICES_DATA = await api('/api/v1/prices'); } catch (_) {}
+  }
+  LAST_AUTO_HOLDING_NAME = '';
   document.getElementById('holdingModalTitle').textContent = existing ? 'Edit Holding' : 'Add Holding';
   document.getElementById('hId').value = existing ? String(existing.id) : '';
   const sleeve = existing ? existing.sleeve : 'idx_equity';
   document.getElementById('hSleeve').value = sleeve;
-  document.getElementById('hSymbol').value = existing ? existing.symbol : '';
   document.getElementById('hName').value = existing ? existing.name : '';
   document.getElementById('hPlatform').value = existing ? existing.platform : (sleeve === 'idx_equity' ? 'Brokerage' : 'Bareksa');
   const isLegacyLot = existing && existing.unit_type === 'lot';
@@ -821,6 +1000,7 @@ function openHoldingModal(existing = null) {
   document.getElementById('hUnit').value = existing ? (isLegacyLot ? 'share' : existing.unit_type) : (SLEEVE_DEFAULT_UNIT[sleeve] || 'share');
   document.getElementById('hCost').value = existing ? existing.avg_cost_idr : 0;
   document.getElementById('hManualPrice').value = (existing && existing.manual_price_idr != null) ? existing.manual_price_idr : '';
+  populateHoldingSymbolSelect(sleeve, existing ? existing.symbol : '', !!existing);
   syncHoldingUnitForSleeve(false);
   document.getElementById('holdingModal').classList.add('open');
 }
@@ -828,38 +1008,44 @@ function openHoldingModal(existing = null) {
 function updateCostHint() {
   const sleeve = document.getElementById('hSleeve').value;
   const unit = document.getElementById('hUnit').value;
+  const sym = (document.getElementById('hSymbol').value || '').trim().toUpperCase();
+  const meta = HOLDING_PRICE_MAP[sym];
   const qtyLbl = document.getElementById('hQtyLabel');
   const costLbl = document.getElementById('hCostLabel');
   const hint = document.getElementById('hUnitHint');
   const fxUnits = ['sgd', 'usd', 'eur', 'aud', 'jpy', 'gbp', 'chf', 'myr', 'cny', 'hkd'];
 
+  let baseHint = '';
   if (unit === 'share') {
     qtyLbl.textContent = 'Shares';
     costLbl.textContent = 'Average Buy Price per Share (IDR, optional)';
-    hint.textContent = sleeve === 'idx_equity'
+    baseHint = sleeve === 'idx_equity'
       ? 'Entered per share — 1 IDX lot = 100 shares (e.g. 5 lots = 500 shares).'
       : 'Entered per share — fractional shares supported (e.g. 1.5). Add ticker in Markets → Track for live price.';
   } else if (unit === 'unit') {
     qtyLbl.textContent = 'Units (UP)';
     costLbl.textContent = 'Average Buy NAV per Unit (IDR, optional)';
-    hint.textContent = 'Recommended for RDPU/RDPT funds — decimals supported (e.g. 1234.5678). Live daily NAV updates your value automatically.';
+    baseHint = 'Recommended for RDPU/RDPT funds — decimals supported (e.g. 1234.5678). Live daily NAV updates your value automatically.';
   } else if (unit === 'gram') {
     qtyLbl.textContent = 'Grams';
     costLbl.textContent = 'Average Buy Price per Gram (IDR, optional)';
-    hint.textContent = 'Physical or digital gold tracked in grams against Antam IDR/gram price.';
+    baseHint = 'Physical or digital gold tracked in grams against Antam IDR/gram price.';
   } else if (unit === 'idr') {
     qtyLbl.textContent = 'Amount (IDR)';
     costLbl.textContent = 'Cost Multiplier (leave 0 for direct IDR face value)';
-    hint.textContent = 'Direct IDR amount — best for cash, deposits, or fixed-value retail bonds held to maturity.';
+    baseHint = 'Direct IDR amount — best for cash, deposits, or fixed-value retail bonds held to maturity.';
   } else if (fxUnits.includes(unit)) {
     qtyLbl.textContent = `Amount (${unit.toUpperCase()})`;
     costLbl.textContent = `Average Buy FX Rate (IDR per 1 ${unit.toUpperCase()}, optional)`;
-    hint.textContent = `Valued daily using live ${unit.toUpperCase()}/IDR rate from Markets → Forex.`;
+    baseHint = `Valued daily using live ${unit.toUpperCase()}/IDR rate from Markets → Forex.`;
   } else {
     qtyLbl.textContent = 'Quantity';
     costLbl.textContent = 'Average Buy Price per Unit (IDR, optional)';
-    hint.textContent = '';
   }
+  const pxNote = (meta && meta.price != null && unit !== 'idr')
+    ? ` Live price: Rp ${Number(meta.price).toLocaleString(undefined, { maximumFractionDigits: 2 })}/${meta.priceUnit || unit}.`
+    : '';
+  hint.textContent = baseHint + pxNote;
 }
 
 /* ---------- Copilot Chat Sessions & SSE Streaming ---------- */
@@ -1460,6 +1646,7 @@ function wireEvents() {
   document.getElementById('closeHoldingModalBtn').addEventListener('click', () => document.getElementById('holdingModal').classList.remove('open'));
   document.getElementById('cancelHoldingModalBtn').addEventListener('click', () => document.getElementById('holdingModal').classList.remove('open'));
   document.getElementById('hSleeve').addEventListener('change', () => syncHoldingUnitForSleeve(true));
+  document.getElementById('hSymbolSelect').addEventListener('change', handleHoldingSymbolSelectChange);
   document.getElementById('hUnit').addEventListener('change', updateCostHint);
   document.getElementById('saveHoldingBtn').addEventListener('click', async () => {
     const btn = document.getElementById('saveHoldingBtn');
