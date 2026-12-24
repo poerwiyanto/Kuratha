@@ -50,14 +50,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "get_market_snapshot",
-            "description": "Get latest daily prices, YTD & 1Y changes for tracked assets (Forex, Gold, IDX Stocks, RDPU Money Market, RDPT Fixed Income & SBN, US ETFs), Antam retail-vs-spot markup, and latest macro rates (BI rate, ID inflation, US 3M T-bill, USD/IDR, SGD/IDR).",
+            "description": "Get latest daily prices, YTD & 1Y changes for ALL tracked assets in the user's Markets watchlist (Forex, Gold, any tracked IDX stocks, RDPU Money Market, RDPT Fixed Income & SBN, US/Global ETFs), Antam retail-vs-spot markup, and latest macro rates (BI rate, ID inflation, US 3M T-bill, USD/IDR, SGD/IDR).",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "symbols": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Optional list of asset keys/symbols to inspect (e.g. ['gold_antam_idr', 'sgdidr', 'usdidr', 'BBCA.JK', 'idx_jkse']). Omit for full summary.",
+                        "description": "Optional list of specific asset keys/symbols to inspect. Omit to return ALL tracked assets across every category.",
                     }
                 },
                 "required": [],
@@ -88,8 +88,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "fx_sgd_rate_pct": {"type": "number", "description": "Gross annual SGD deposit interest rate % (e.g. 0.25 or 0.0). Defaults to Investor Profile."},
                     "fx_usd_rate_pct": {"type": "number", "description": "Gross annual USD deposit interest rate % (e.g. 2.50 or 0.0). Defaults to Investor Profile."},
                     "deposit_tax_pct": {"type": "number", "description": "Tax on bank deposit interest % (default 20.0)."},
-                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"], "description": "IDX equity proxy: bank_consumer (50% BBCA/BMRI/BBRI + 50% ICBP/MYOR/AMRT), jkse (price only), or jkse_div (JKSE + 3% div)."},
-                    "us_ticker": {"type": "string", "description": "US/Global ETF ticker if us_equity > 0 (default 'SPY')."},
+                    "idx_mode": {"type": "string", "enum": ["auto", "jkse", "jkse_div"], "description": "IDX equity proxy: auto (uses your actual held IDX tickers across any sector, or all tracked IDX stocks / IHSG if none held), jkse (broad IHSG index), or jkse_div (IHSG + 3%/yr dividend proxy)."},
+                    "idx_tickers": {"type": "array", "items": {"type": "string"}, "description": "Optional custom list of ANY IDX stock tickers (e.g. ['TLKM.JK', 'ASII.JK', 'BREN.JK']). Overrides idx_mode."},
+                    "us_ticker": {"type": "string", "description": "Optional US/Global ETF or stock ticker if us_equity > 0 (auto-uses your held US ticker if present, else 'SPY')."},
                     "apply_realistic_haircuts": {"type": "boolean", "description": "If true, applies conservative forward haircuts (IDX -5%, US -6%, Gold -3%, FX -1%/yr) to remove survivorship/bull-run bias."},
                     "inject_shock": {"type": "boolean", "description": "Inject simultaneous correlation-breakdown shock across risky assets."},
                     "shock_year": {"type": "integer", "description": "Year to inject shock (e.g. 8 or 4)."},
@@ -115,7 +116,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "fx_sgd_weight": {"type": "number"},
                     "fx_sgd_rate_pct": {"type": "number"},
                     "fx_usd_rate_pct": {"type": "number"},
-                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"]},
+                    "idx_mode": {"type": "string", "enum": ["auto", "jkse", "jkse_div"]},
+                    "idx_tickers": {"type": "array", "items": {"type": "string"}, "description": "Optional custom list of ANY IDX stock tickers."},
                     "us_ticker": {"type": "string"},
                 },
                 "required": [],
@@ -150,8 +152,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "fx_sgd_weight": {"type": "number"},
                     "fx_sgd_rate_pct": {"type": "number"},
                     "fx_usd_rate_pct": {"type": "number"},
-                    "idx_mode": {"type": "string", "enum": ["bank_consumer", "jkse", "jkse_div"]},
-                    "include_us_equity": {"type": "boolean", "description": "Include US S&P 500 (SPY) in correlation matrix (default true)."},
+                    "idx_mode": {"type": "string", "enum": ["auto", "jkse", "jkse_div"]},
+                    "idx_tickers": {"type": "array", "items": {"type": "string"}, "description": "Optional custom list of ANY IDX stock tickers."},
+                    "include_us_equity": {"type": "boolean", "description": "Include US/global equity proxy in correlation matrix (default true)."},
                 },
                 "required": [],
             },
@@ -206,7 +209,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "properties": {
                     "asset_key": {
                         "type": "string",
-                        "description": "Optional daily cache column (e.g. 'gold_antam_idr', 'sgdidr', 'rdpt_sbn_rd13', 'BBCA.JK'). Omit for full portfolio risk attribution.",
+                        "description": "Optional daily cache column for any tracked asset (Forex, Gold, IDX stock, RDPU/RDPT fund, SBN benchmark, US ETF). Omit for full portfolio risk attribution.",
                     },
                     "range": {
                         "type": "string",
@@ -254,7 +257,7 @@ BRAVE_SEARCH_TOOL_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
         "name": "brave_web_search",
-        "description": "Search the live web via Brave Search API for up-to-date news, macro announcements (BI rate, Fed, inflation, SBN issuance/coupons), fund factsheets, and company context. Do NOT use web search for portfolio math or holdings values — use the deterministic quant tools for all numbers.",
+        "description": "ONLY use this tool when the user's question is about general knowledge, current events/news, or external facts that CANNOT be answered by any of the 10 provided portfolio, market, risk, forecast, backtest, stress-test, correlation, rebalance, or ledger tools. NEVER call this tool for portfolio holdings, tracked daily prices, FX, gold, risk metrics, forecasts, backtests, crisis stress tests, correlations, or rebalancing.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -318,6 +321,52 @@ class AgentToolExecutor:
             "monthly_top_up_idr": float(args.get("monthly_top_up", args.get("monthly_top_up_idr", prof.get("monthly_top_up_idr", 0.0)))),
         }
 
+    def _resolve_equity_proxies(self, args: dict[str, Any], snap: dict[str, Any]) -> tuple[str, list[str] | None, str]:
+        """Resolve (idx_mode, idx_tickers, us_ticker) dynamically from args, actual holdings, or broad watchlist/IHSG."""
+        raw_mode = str(args.get("idx_mode") or "auto").strip().lower()
+        explicit_idx = args.get("idx_tickers")
+        idx_tickers: list[str] | None = None
+        if isinstance(explicit_idx, list) and explicit_idx:
+            idx_tickers = [str(t).strip() for t in explicit_idx if str(t).strip()]
+            idx_mode = "custom"
+        elif raw_mode in ("jkse", "jkse_div", "bank_consumer"):
+            idx_mode = raw_mode
+        else:
+            # Prefer user's actual held IDX stock tickers (any sector)
+            held_idx = []
+            for h in snap.get("holdings") or []:
+                if h.get("sleeve") != "idx_equity":
+                    continue
+                sym = str(h.get("symbol") or "").strip().upper()
+                cand = sym if ("." in sym or sym.startswith("^")) else f"{sym}.JK"
+                if cand in self.state.ret_idr.columns and cand not in held_idx:
+                    held_idx.append(cand)
+            if held_idx:
+                idx_tickers = held_idx
+                idx_mode = "holdings"
+            else:
+                # Fall back to all tracked IDX stocks in watchlist (excluding index), else broad IHSG (^JKSE)
+                wl_idx = [
+                    str(it.get("key") or it.get("symbol"))
+                    for it in ((self.state.watchlist.get("categories") or {}).get("idx_stocks", {}).get("items") or [])
+                    if it.get("key") != "idx_jkse" and it.get("symbol") != "^JKSE"
+                ]
+                wl_valid = [k for k in wl_idx if k in self.state.ret_idr.columns]
+                idx_tickers = wl_valid if wl_valid else None
+                idx_mode = "watchlist" if wl_valid else "jkse"
+
+        explicit_us = str(args.get("us_ticker") or "").strip().upper()
+        if explicit_us:
+            us_ticker = explicit_us
+        else:
+            held_us = [
+                str(h.get("symbol") or "").strip().upper()
+                for h in (snap.get("holdings") or [])
+                if h.get("sleeve") == "us_equity" and str(h.get("symbol") or "").strip()
+            ]
+            us_ticker = held_us[0] if held_us else "SPY"
+        return idx_mode, idx_tickers, us_ticker
+
     def execute(self, name: str, args: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
         """Run named tool. Returns (result_dict, charts_list, portfolio_updated_bool)."""
         args = args or {}
@@ -326,7 +375,7 @@ class AgentToolExecutor:
         portfolio_updated = False
 
         if name == "get_portfolio_state":
-            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
             settings = self.db.get_settings()
             return {"snapshot": snap, "settings": settings}, charts, False
 
@@ -338,11 +387,18 @@ class AgentToolExecutor:
             p_ytd0 = yr_start.iloc[0] if len(yr_start) else daily.iloc[0]
             p_1y = daily.iloc[max(0, len(daily) - 252)]
 
-            req_syms = args.get("symbols") or [
-                "sgdidr", "usdidr", "gold_antam_idr", "gold_spot_idr",
-                "rdpu_rd205", "rdpt_corp_rd1763", "rdpt_sbn_rd13", "idx_jkse",
-                "BBCA.JK", "BMRI.JK", "BBRI.JK", "ICBP.JK", "MYOR.JK", "AMRT.JK",
-            ]
+            if args.get("symbols"):
+                req_syms = list(args["symbols"])
+            else:
+                req_syms = []
+                for cat in (self.state.watchlist.get("categories") or {}).values():
+                    for it in cat.get("items") or []:
+                        k = it.get("key")
+                        if k and k not in req_syms:
+                            req_syms.append(k)
+                for bench in ("rdpt_sbn_rd13", "idx_jkse"):
+                    if bench in daily.columns and bench not in req_syms:
+                        req_syms.append(bench)
             assets_info = {}
             for s in req_syms:
                 if s in daily.columns and pd.notna(latest[s]):
@@ -385,7 +441,8 @@ class AgentToolExecutor:
                 horizons = [10]
             n_paths = min(5000, max(500, int(args.get("n_paths", 3000))))
             need_us = w.get("us_equity", 0.0) > 0
-            us_ticker = str(args.get("us_ticker", "SPY")) if need_us else None
+            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap)
+            us_ticker = auto_us if need_us else None
 
             ret_df = build_custom_returns_frame(
                 self.state.ret_idr,
@@ -396,7 +453,8 @@ class AgentToolExecutor:
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"],
                 idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
-                idx_mode=str(args.get("idx_mode", "bank_consumer")),
+                idx_mode=idx_mode,
+                idx_tickers=idx_tickers,
                 us_ticker=us_ticker,
                 cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"],
@@ -465,6 +523,9 @@ class AgentToolExecutor:
                 "weights_pct": {k: round(v * 100.0, 1) for k, v in w.items()},
                 "initial_lump_sum": init_amt,
                 "monthly_top_up": mo_top,
+                "idx_mode_used": idx_mode,
+                "idx_tickers_used": idx_tickers,
+                "us_ticker_used": us_ticker,
                 "fx_weights_used": pdef["fx_weights"],
                 "fx_source": pdef["fx_source"],
                 "fx_sgd_rate_pct": pdef["fx_sgd_rate_pct"],
@@ -477,15 +538,16 @@ class AgentToolExecutor:
         if name == "run_historical_backtest":
             w = self._resolve_weights(args.get("weights"))
             pdef = self._profile_defaults(args)
+            snap_bt = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
             need_us = w.get("us_equity", 0.0) > 0
-            us_ticker = str(args.get("us_ticker", "SPY")) if need_us else None
-            idx_mode = str(args.get("idx_mode", "bank_consumer"))
+            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_bt)
+            us_ticker = auto_us if need_us else None
             df_id = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "IDR",
                 fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
-                idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+                idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=us_ticker, cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             df_sg = build_custom_returns_frame(
@@ -493,7 +555,7 @@ class AgentToolExecutor:
                 fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
-                idx_mode=idx_mode, us_ticker=us_ticker, cache_dir=self.cache_dir,
+                idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=us_ticker, cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             res = run_historical_backtest(
@@ -522,14 +584,15 @@ class AgentToolExecutor:
 
         if name == "analyze_correlations_and_tail_risk":
             pdef = self._profile_defaults(args)
+            snap_cr = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
             inc_us = bool(args.get("include_us_equity", True))
-            idx_mode = str(args.get("idx_mode", "bank_consumer"))
+            idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_cr)
             df_id = build_custom_returns_frame(
                 self.state.ret_idr, self.state.ret_sgd, "IDR",
                 fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
-                idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+                idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=auto_us if inc_us else None, cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             df_sg = build_custom_returns_frame(
@@ -537,7 +600,7 @@ class AgentToolExecutor:
                 fx_sgd_weight=pdef["fx_sgd_weight"], fx_sgd_rate_pct=pdef["fx_sgd_rate_pct"],
                 fx_usd_rate_pct=pdef["fx_usd_rate_pct"], idr_cash_rate_pct=pdef["idr_cash_rate_pct"],
                 deposit_tax_pct=pdef["deposit_tax_pct"],
-                idx_mode=idx_mode, us_ticker="SPY" if inc_us else None, cache_dir=self.cache_dir,
+                idx_mode=idx_mode, idx_tickers=idx_tickers, us_ticker=auto_us if inc_us else None, cache_dir=self.cache_dir,
                 fx_weights=pdef["fx_weights"], daily_idr=self.state.daily_idr,
             )
             res = analyze_correlations_and_crash_behavior(df_id, df_sg, labels_map=SLEEVE_LABELS)
@@ -545,7 +608,7 @@ class AgentToolExecutor:
             return res, charts, False
 
         if name == "compute_rebalance_plan":
-            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
             prof = self.db.get_investor_profile()
             plan = compute_rebalance_plan(
                 snap,

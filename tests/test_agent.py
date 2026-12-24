@@ -102,8 +102,10 @@ class TestCopilotAgent(unittest.TestCase):
             r_nav2, _, _ = ex.execute("manage_nav_and_transactions", {"action": "get_nav"})
             self.assertAlmostEqual(r_nav2["nav_state"]["total_units"], u0, places=2)
 
-            # get_market_snapshot includes rdpt_sbn_rd13 by default
+            # get_market_snapshot includes ALL tracked watchlist items plus rdpt_sbn_rd13 benchmark
             self.assertIn("rdpt_sbn_rd13", r_mk["assets"])
+            self.assertIn("fund_1742", r_mk["assets"])
+            self.assertIn("fund_2105", r_mk["assets"])
 
             # update_portfolio auto-fetches extra FX via add_watchlist_symbol
             fx_calls = []

@@ -581,7 +581,7 @@ def build_custom_returns_frame(
     idr_cash_rate_pct: float = 3.00,
     deposit_tax_pct: float = 20.0,
     use_market_fx_yield: bool = False,
-    idx_mode: str = "bank_consumer",
+    idx_mode: str = "jkse",
     idx_tickers: list[str] | None = None,
     us_ticker: str | None = "SPY",
     cache_dir: Path | None = None,
@@ -644,19 +644,21 @@ def build_custom_returns_frame(
         cash_idr_ser = pd.Series(idr_m, index=src.index)
 
     if idx_tickers:
-        valid_t = [t for t in idx_tickers if t in src.columns]
+        norm_t = [t.strip().upper() if "." in t or t.startswith("^") else f"{t.strip().upper()}.JK" for t in idx_tickers if str(t).strip()]
+        valid_t = [t for t in norm_t if t in src.columns]
         eq_ser = src[valid_t].mean(axis=1) if valid_t else src["idx_jkse"]
-    elif idx_mode == "jkse":
-        eq_ser = src["idx_jkse"]
     elif idx_mode == "jkse_div":
         eq_ser = src["idx_jkse"] + (0.03 / 12.0)
-    else:
+    elif idx_mode == "bank_consumer":
         banks = [c for c in ("BBCA.JK", "BMRI.JK", "BBRI.JK") if c in src.columns]
         cons = [c for c in ("ICBP.JK", "MYOR.JK", "AMRT.JK") if c in src.columns]
         if banks and cons:
             eq_ser = 0.50 * src[banks].mean(axis=1) + 0.50 * src[cons].mean(axis=1)
         else:
             eq_ser = src.get("idx_quality_basket", src["idx_jkse"])
+    else:
+        # Broad market index default — never restrict IDX stocks to specific sectors
+        eq_ser = src["idx_jkse"]
 
     out = pd.DataFrame(
         {
