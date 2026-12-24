@@ -41,6 +41,13 @@ def migrate(db_path: Path) -> None:
         if "unit_delta" not in tx_cols:
             conn.execute("ALTER TABLE transactions ADD COLUMN unit_delta REAL NOT NULL DEFAULT 0.0")
 
+        # Ensure legacy chat_messages table supports reasoning / thinking tokens
+        msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
+        if "reasoning" not in msg_cols:
+            conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning TEXT DEFAULT ''")
+        if "reasoning_tokens" not in msg_cols:
+            conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0")
+
         # Legacy unit_type normalization: convert IDX 'lot' holdings (100 shares/lot) to per-'share'
         conn.execute(
             "UPDATE holdings SET quantity = quantity * 100.0, unit_type = 'share' WHERE LOWER(unit_type) = 'lot'"

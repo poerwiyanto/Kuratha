@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -61,6 +62,44 @@ def _to_gemini_tools() -> list[dict[str, Any]]:
     return [{"functionDeclarations": decls}]
 
 
+_THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", flags=re.DOTALL | re.IGNORECASE)
+
+
+def _extract_think_tags(content: str) -> tuple[str, str]:
+    """Split embedded <think>...</think> blocks from final visible assistant content."""
+    if not content or "<think>" not in content.lower():
+        return content, ""
+    thoughts = [m.strip() for m in _THINK_TAG_RE.findall(content) if m and m.strip()]
+    cleaned = _THINK_TAG_RE.sub("", content).strip()
+    return cleaned, "\n\n".join(thoughts)
+
+
+def _extract_openai_reasoning(msg: dict[str, Any], usage: dict[str, Any] | None = None) -> tuple[str, int]:
+    """Extract reasoning text & token count from OpenRouter / DeepSeek / OpenAI-compatible responses."""
+    chunks: list[str] = []
+    for k in ("reasoning", "reasoning_content"):
+        val = msg.get(k)
+        if isinstance(val, str) and val.strip():
+            chunks.append(val.strip())
+    details = msg.get("reasoning_details")
+    if isinstance(details, list) and not chunks:
+        for item in details:
+            if not isinstance(item, dict):
+                continue
+            txt = item.get("text") or item.get("summary") or ""
+            if isinstance(txt, str) and txt.strip():
+                chunks.append(txt.strip())
+    tokens = 0
+    if isinstance(usage, dict):
+        ctd = usage.get("completion_tokens_details") or {}
+        if isinstance(ctd, dict):
+            try:
+                tokens = max(0, int(ctd.get("reasoning_tokens") or 0))
+            except (TypeError, ValueError):
+                tokens = 0
+    return "\n\n".join(chunks).strip(), tokens
+
+
 async def _call_openai_compat(
     client: httpx.AsyncClient,
     url: str,
@@ -87,8 +126,15 @@ async def _call_openai_compat(
         raise RuntimeError(f"{provider_label} HTTP {resp.status_code}: {resp.text[:300]}")
     data = resp.json()
     msg = data["choices"][0]["message"]
+    raw_content = msg.get("content") or ""
+    reasoning_txt, reasoning_tokens = _extract_openai_reasoning(msg, data.get("usage"))
+    cleaned_content, tag_thought = _extract_think_tags(raw_content)
+    if tag_thought:
+        reasoning_txt = f"{reasoning_txt}\n\n{tag_thought}".strip() if reasoning_txt else tag_thought
     return {
-        "content": msg.get("content") or "",
+        "content": cleaned_content,
+        "reasoning": reasoning_txt,
+        "reasoning_tokens": reasoning_tokens,
         "tool_calls": msg.get("tool_calls") or [],
     }
 
@@ -116,19 +162,27 @@ async def _call_gemini(
         "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
         "tools": _to_gemini_tools(),
-        "generationConfig": {"temperature": 0.2},
+        "generationConfig": {"temperature": 0.2, "thinkingConfig": {"includeThoughts": True}},
     }
     resp = await client.post(url, headers=headers, json=payload)
+    if resp.status_code == 400 and "thinking" in (resp.text or "").lower():
+        # Retry gracefully for Gemini models that do not support thinkingConfig
+        payload["generationConfig"] = {"temperature": 0.2}
+        resp = await client.post(url, headers=headers, json=payload)
     if resp.status_code >= 400:
         raise RuntimeError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
     data = resp.json()
     cand = (data.get("candidates") or [{}])[0]
     parts = (cand.get("content") or {}).get("parts") or []
     text_parts = []
+    thought_parts = []
     tool_calls = []
     for idx, p in enumerate(parts):
         if "text" in p and p["text"]:
-            text_parts.append(p["text"])
+            if p.get("thought") is True:
+                thought_parts.append(p["text"])
+            else:
+                text_parts.append(p["text"])
         if "functionCall" in p:
             fc = p["functionCall"]
             tool_calls.append(
@@ -138,8 +192,15 @@ async def _call_gemini(
                     "function": {"name": fc["name"], "arguments": json.dumps(fc.get("args") or {})},
                 }
             )
+    usage_meta = data.get("usageMetadata") or {}
+    try:
+        thoughts_tok = max(0, int(usage_meta.get("thoughtsTokenCount") or 0))
+    except (TypeError, ValueError):
+        thoughts_tok = 0
     return {
         "content": "\n".join(text_parts).strip(),
+        "reasoning": "\n\n".join(t.strip() for t in thought_parts if t and t.strip()).strip(),
+        "reasoning_tokens": thoughts_tok,
         "tool_calls": tool_calls,
         "raw_parts": parts,
     }
@@ -174,6 +235,8 @@ async def run_agent_turn(
 
     all_tool_logs: list[dict[str, Any]] = []
     all_charts: list[dict[str, Any]] = []
+    all_reasoning: list[str] = []
+    total_reasoning_tokens = 0
     any_portfolio_updated = False
     final_text = ""
 
@@ -190,6 +253,15 @@ async def run_agent_turn(
             for _ in range(max_rounds):
                 yield {"type": "status", "message": f"Thinking ({cfg['model']})..."}
                 out = await _call_gemini(client, cfg["api_key"], cfg["model"], sys_prompt, gem_contents)
+                if out.get("reasoning"):
+                    all_reasoning.append(out["reasoning"])
+                    total_reasoning_tokens += int(out.get("reasoning_tokens") or 0)
+                    yield {
+                        "type": "thinking",
+                        "text": out["reasoning"],
+                        "tokens": int(out.get("reasoning_tokens") or 0),
+                        "total_tokens": total_reasoning_tokens,
+                    }
                 tcalls = out["tool_calls"]
                 if not tcalls:
                     final_text = out["content"]
@@ -232,6 +304,15 @@ async def run_agent_turn(
             for _ in range(max_rounds):
                 yield {"type": "status", "message": f"Thinking ({cfg['model']})..."}
                 out = await _call_openai_compat(client, chat_url, cfg["api_key"], cfg["model"], or_msgs, provider_label=prov_lbl, extra_headers=extra_hdrs)
+                if out.get("reasoning"):
+                    all_reasoning.append(out["reasoning"])
+                    total_reasoning_tokens += int(out.get("reasoning_tokens") or 0)
+                    yield {
+                        "type": "thinking",
+                        "text": out["reasoning"],
+                        "tokens": int(out.get("reasoning_tokens") or 0),
+                        "total_tokens": total_reasoning_tokens,
+                    }
                 tcalls = out["tool_calls"]
                 if not tcalls:
                     final_text = out["content"]
@@ -264,12 +345,15 @@ async def run_agent_turn(
         if not final_text:
             final_text = "I completed the tool calculations above — let me know if you want me to dig deeper into any specific metric."
 
+        combined_reasoning = "\n\n---\n\n".join(all_reasoning).strip()
         saved = db.append_chat_message(
             session_id,
             "assistant",
             final_text,
             tool_calls=all_tool_logs,
             charts=all_charts,
+            reasoning=combined_reasoning,
+            reasoning_tokens=total_reasoning_tokens,
         )
         yield {"type": "message", "message": saved, "portfolio_updated": any_portfolio_updated}
         yield {"type": "done"}

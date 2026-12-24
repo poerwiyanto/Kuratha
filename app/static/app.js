@@ -1079,7 +1079,27 @@ function renderWelcomeState(feed) {
   feed.appendChild(wrap);
 }
 
-function appendChatBubble(role, content, toolCalls = [], charts = []) {
+function buildThinkingBox(reasoning, tokens = 0, startOpen = false) {
+  const details = document.createElement('details');
+  details.className = 'thinking-box';
+  if (startOpen) details.open = true;
+  const summary = document.createElement('summary');
+  const label = document.createElement('span');
+  label.textContent = 'Thought process';
+  summary.appendChild(label);
+  const tokSpan = document.createElement('span');
+  tokSpan.className = 'thinking-tokens';
+  tokSpan.textContent = tokens > 0 ? `${Number(tokens).toLocaleString()} tokens` : '';
+  summary.appendChild(tokSpan);
+  const body = document.createElement('div');
+  body.className = 'thinking-content';
+  body.textContent = reasoning || '';
+  details.appendChild(summary);
+  details.appendChild(body);
+  return { details, tokSpan, body };
+}
+
+function appendChatBubble(role, content, toolCalls = [], charts = [], reasoning = '', reasoningTokens = 0) {
   const feed = document.getElementById('chat-feed');
   const welcome = feed.querySelector('.welcome-card');
   if (welcome) welcome.remove();
@@ -1089,6 +1109,10 @@ function appendChatBubble(role, content, toolCalls = [], charts = []) {
   if (role === 'user') {
     div.textContent = content;
   } else {
+    if (reasoning && reasoning.trim()) {
+      const tb = buildThinkingBox(reasoning, reasoningTokens, false);
+      div.appendChild(tb.details);
+    }
     if (toolCalls && toolCalls.length) {
       const tp = document.createElement('div');
       tp.className = 'tool-pills';
@@ -1117,7 +1141,7 @@ async function loadSessionMessages(sid) {
     if (!data.messages.length) {
       renderWelcomeState(feed);
     } else {
-      data.messages.forEach(m => appendChatBubble(m.role, m.content, m.tool_calls, m.charts));
+      data.messages.forEach(m => appendChatBubble(m.role, m.content, m.tool_calls, m.charts, m.reasoning, m.reasoning_tokens));
     }
   } catch (err) {
     renderWelcomeState(feed);
@@ -1140,6 +1164,17 @@ function processSseChunk(rawChunk, ctx) {
       ACTIVE_SESSION_ID = ev.session_id;
     } else if (ev.type === 'status') {
       ctx.statusText.textContent = ev.message;
+    } else if (ev.type === 'thinking') {
+      if (!ctx.thinkingBox) {
+        ctx.thinkingBox = buildThinkingBox('', 0, true);
+        ctx.liveDiv.insertBefore(ctx.thinkingBox.details, ctx.liveTools);
+      }
+      ctx.thinkingChunks.push(ev.text || '');
+      ctx.thinkingBox.body.textContent = ctx.thinkingChunks.join('\n\n---\n\n');
+      const totTok = Number(ev.total_tokens || 0);
+      ctx.thinkingBox.tokSpan.textContent = totTok > 0 ? `${totTok.toLocaleString()} tokens` : '';
+      const feed = document.getElementById('chat-feed');
+      feed.scrollTop = feed.scrollHeight;
     } else if (ev.type === 'tool_start') {
       ctx.statusText.textContent = `Running ${ev.name}...`;
       const sp = document.createElement('span');
@@ -1165,6 +1200,12 @@ function processSseChunk(rawChunk, ctx) {
       }).catch(() => {});
     } else if (ev.type === 'message') {
       ctx.liveStatus.remove();
+      if (ctx.thinkingBox) {
+        ctx.thinkingBox.details.open = false;
+      } else if (ev.message.reasoning && ev.message.reasoning.trim()) {
+        const tb = buildThinkingBox(ev.message.reasoning, ev.message.reasoning_tokens, false);
+        ctx.liveDiv.insertBefore(tb.details, ctx.liveTools);
+      }
       ctx.liveBody.innerHTML = renderMarkdown(ev.message.content);
       (ev.message.charts || ctx.streamedCharts).forEach(ch => renderInlineChart(ctx.liveDiv, ch));
     } else if (ev.type === 'error') {
@@ -1201,7 +1242,7 @@ async function sendChatMessage(text) {
   feed.appendChild(liveDiv);
   feed.scrollTop = feed.scrollHeight;
 
-  const streamCtx = { liveDiv, liveTools, liveStatus, statusText, liveBody, streamedCharts: [] };
+  const streamCtx = { liveDiv, liveTools, liveStatus, statusText, liveBody, streamedCharts: [], thinkingBox: null, thinkingChunks: [] };
   try {
     const res = await fetch('/api/v1/agent/chat', {
       method: 'POST',

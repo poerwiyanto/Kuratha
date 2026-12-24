@@ -158,7 +158,12 @@ class TestCopilotAgent(unittest.TestCase):
                             }]
                         })
                     return httpx.Response(200, json={
-                        "choices": [{"message": {"role": "assistant", "content": "1998 & 2008 stress test complete."}}]
+                        "choices": [{"message": {
+                            "role": "assistant",
+                            "reasoning": "Compare 1998 and 2008 crisis drawdowns carefully.",
+                            "content": "1998 & 2008 stress test complete.",
+                        }}],
+                        "usage": {"completion_tokens_details": {"reasoning_tokens": 42}},
                     })
 
                 # Ensure .env model selection vars are ignored in favor of SQLite settings
@@ -179,12 +184,15 @@ class TestCopilotAgent(unittest.TestCase):
                         async for ev in run_agent_turn(s1["id"], "Stress test 1998", db, ex, http_client=hc):
                             evs.append(ev)
                     types = [e["type"] for e in evs]
+                    self.assertIn("thinking", types)
                     self.assertIn("tool_start", types)
                     self.assertIn("message", types)
                     self.assertIn("done", types)
                     msgs = db.get_chat_messages(s1["id"])
                     self.assertEqual(len(msgs), 2)
                     self.assertEqual(msgs[1]["tool_calls"][0]["name"], "run_severe_crisis_stress")
+                    self.assertIn("1998 and 2008", msgs[1]["reasoning"])
+                    self.assertEqual(msgs[1]["reasoning_tokens"], 42)
                 finally:
                     if old_p is None: os.environ.pop("LLM_PROVIDER", None)
                     else: os.environ["LLM_PROVIDER"] = old_p
@@ -207,7 +215,11 @@ class TestCopilotAgent(unittest.TestCase):
                             }]
                         })
                     return httpx.Response(200, json={
-                        "candidates": [{"content": {"role": "model", "parts": [{"text": "Portfolio state checked via Gemini."}]}}]
+                        "candidates": [{"content": {"role": "model", "parts": [
+                            {"text": "Summarize live holdings cleanly.", "thought": True},
+                            {"text": "Portfolio state checked via Gemini."},
+                        ]}}],
+                        "usageMetadata": {"thoughtsTokenCount": 19},
                     })
 
                 db.update_llm_settings({
@@ -222,7 +234,11 @@ class TestCopilotAgent(unittest.TestCase):
                     async for ev in run_agent_turn(s2["id"], "Check my portfolio", db, ex, http_client=hc):
                         evs2.append(ev)
                 self.assertIn("done", [e["type"] for e in evs2])
-                self.assertEqual(db.get_chat_messages(s2["id"])[1]["content"], "Portfolio state checked via Gemini.")
+                self.assertIn("thinking", [e["type"] for e in evs2])
+                gem_msg = db.get_chat_messages(s2["id"])[1]
+                self.assertEqual(gem_msg["content"], "Portfolio state checked via Gemini.")
+                self.assertEqual(gem_msg["reasoning"], "Summarize live holdings cleanly.")
+                self.assertEqual(gem_msg["reasoning_tokens"], 19)
 
                 # --- OpenAI-compatible mocked 2-step loop with custom base_url override ---
                 oai_reqs: list[httpx.Request] = []
@@ -243,7 +259,7 @@ class TestCopilotAgent(unittest.TestCase):
                             }]
                         })
                     return httpx.Response(200, json={
-                        "choices": [{"message": {"role": "assistant", "content": "Checked via custom OpenAI endpoint."}}]
+                        "choices": [{"message": {"role": "assistant", "content": "<think>Verify tool output first.</think>Checked via custom OpenAI endpoint."}}]
                     })
 
                 db.update_llm_settings({

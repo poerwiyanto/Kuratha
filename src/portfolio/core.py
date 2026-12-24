@@ -154,6 +154,8 @@ class PortfolioDB:
                     session_id INTEGER NOT NULL,
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
+                    reasoning TEXT DEFAULT '',
+                    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
                     tool_calls_json TEXT DEFAULT '[]',
                     charts_json TEXT DEFAULT '[]',
                     created_at TEXT NOT NULL,
@@ -193,6 +195,11 @@ class PortfolioDB:
             tx_cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
             if "unit_delta" not in tx_cols:
                 conn.execute("ALTER TABLE transactions ADD COLUMN unit_delta REAL NOT NULL DEFAULT 0.0")
+            msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
+            if "reasoning" not in msg_cols:
+                conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning TEXT DEFAULT ''")
+            if "reasoning_tokens" not in msg_cols:
+                conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning_tokens INTEGER NOT NULL DEFAULT 0")
             conn.commit()
 
     # ---------- Holdings ----------
@@ -386,6 +393,8 @@ class PortfolioDB:
                 d = dict(r)
                 d["tool_calls"] = json.loads(d.pop("tool_calls_json") or "[]")
                 d["charts"] = json.loads(d.pop("charts_json") or "[]")
+                d["reasoning"] = str(d.get("reasoning") or "")
+                d["reasoning_tokens"] = int(d.get("reasoning_tokens") or 0)
                 out.append(d)
             return out
 
@@ -396,18 +405,22 @@ class PortfolioDB:
         content: str,
         tool_calls: list[dict[str, Any]] | None = None,
         charts: list[dict[str, Any]] | None = None,
+        reasoning: str = "",
+        reasoning_tokens: int = 0,
     ) -> dict[str, Any]:
         now = _utc_now()
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO chat_messages (session_id, role, content, tool_calls_json, charts_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO chat_messages (session_id, role, content, reasoning, reasoning_tokens, tool_calls_json, charts_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     int(session_id),
                     role,
                     content,
+                    str(reasoning or ""),
+                    int(reasoning_tokens or 0),
                     json.dumps(tool_calls or []),
                     json.dumps(charts or []),
                     now,
@@ -419,6 +432,8 @@ class PortfolioDB:
             r = dict(conn.execute("SELECT * FROM chat_messages WHERE id=?", (mid,)).fetchone())
             r["tool_calls"] = json.loads(r.pop("tool_calls_json") or "[]")
             r["charts"] = json.loads(r.pop("charts_json") or "[]")
+            r["reasoning"] = str(r.get("reasoning") or "")
+            r["reasoning_tokens"] = int(r.get("reasoning_tokens") or 0)
             return r
 
     def export_all_json(self) -> dict[str, Any]:

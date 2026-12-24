@@ -948,6 +948,51 @@ tbody tr:last-child td { border-bottom: none; }
   font-size: 12.5px;
   color: var(--text-soft);
 }
+.thinking-box {
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.thinking-box summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 11px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  user-select: none;
+}
+.thinking-box summary::-webkit-details-marker { display: none; }
+.thinking-box summary::before {
+  content: '▸';
+  font-size: 11px;
+  color: var(--text-soft);
+  transition: transform 0.15s ease;
+}
+.thinking-box[open] summary::before { transform: rotate(90deg); }
+.thinking-tokens {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+.thinking-content {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+}
 .pulse-dot {
   width: 7px;
   height: 7px;
