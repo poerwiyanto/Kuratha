@@ -262,6 +262,7 @@ function switchNav(nav) {
     viewChat.style.display = ACTIVE_NAV === 'chat' ? 'flex' : 'none';
     viewLedger.style.display = ACTIVE_NAV === 'ledger' ? 'block' : 'none';
     if (ACTIVE_NAV === 'ledger') renderPortfolioLedger();
+    else if (ACTIVE_NAV === 'chat') requestAnimationFrame(() => redrawInlineCharts(document.getElementById('chat-feed')));
   }
 }
 
@@ -1565,6 +1566,7 @@ function wireEvents() {
     applyTheme(isDark ? 'light' : 'dark');
     if (ACTIVE_NAV === 'ledger') renderPortfolioLedger();
     if (ACTIVE_NAV === 'prices' && DAILY_CHART_DATA) loadDailyChart();
+    if (ACTIVE_NAV === 'chat') redrawInlineCharts(document.getElementById('chat-feed'));
   });
 
   document.getElementById('refreshBtn').addEventListener('click', async () => {
@@ -2034,6 +2036,7 @@ function wireEvents() {
     rTimer = setTimeout(() => {
       if (ACTIVE_NAV === 'prices' && DAILY_CHART_DATA) loadDailyChart();
       else if (ACTIVE_NAV === 'ledger' && PORTFOLIO_DATA) renderPortfolioLedger();
+      else if (ACTIVE_NAV === 'chat') redrawInlineCharts(document.getElementById('chat-feed'));
     }, 120);
   });
 }

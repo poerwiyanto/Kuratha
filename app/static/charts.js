@@ -249,6 +249,16 @@ function drawHistogramChart(canvas, { hist, nPaths, curr, height = 195 }) {
   }
 }
 
+function redrawInlineCharts(container) {
+  const root = container || document.getElementById('chat-feed');
+  if (!root) return;
+  root.querySelectorAll('canvas').forEach(cv => {
+    if (typeof cv._redrawInlineChart === 'function' && cv.parentElement && cv.parentElement.clientWidth > 0) {
+      cv._redrawInlineChart();
+    }
+  });
+}
+
 function renderInlineChart(container, chartSpec) {
   const card = document.createElement('div');
   card.className = 'chart-card';
@@ -267,7 +277,6 @@ function renderInlineChart(container, chartSpec) {
     dlBtn.style.display = 'none';
     const d = chartSpec.data || {};
     const cols = d.assets || [];
-    const labels = d.labels || {};
     const wrap = document.createElement('div');
     wrap.className = 'table-wrap';
     const CORR_SHORT = {
@@ -310,7 +319,9 @@ function renderInlineChart(container, chartSpec) {
 
   dlBtn.onclick = () => downloadCanvasPng(canvas, `${chartSpec.type || 'chart'}.png`);
 
-  requestAnimationFrame(() => {
+  const drawNow = () => {
+    // Skip painting into a hidden (0px-wide) container; switchNav('chat') / resize will redraw at real width
+    if (!canvas.parentElement || canvas.parentElement.clientWidth <= 0) return;
     const curr = chartSpec.currency || 'IDR';
     if (chartSpec.type === 'fan') {
       const fc = chartSpec.data, fb = fc.block_bootstrap, fg = fc.garch_student_t;
@@ -351,5 +362,7 @@ function renderInlineChart(container, chartSpec) {
       });
       hoverBar.textContent = 'Touch or hover to inspect historical wealth & drawdown';
     }
-  });
+  };
+  canvas._redrawInlineChart = drawNow;
+  requestAnimationFrame(drawNow);
 }
