@@ -36,10 +36,18 @@ def migrate(db_path: Path) -> None:
         if "manual_price_idr" not in holding_cols:
             conn.execute("ALTER TABLE holdings ADD COLUMN manual_price_idr REAL")
 
-        # Ensure legacy transactions table has unit_delta
+        # Ensure legacy transactions table has unit_delta & holding link columns
         tx_cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
         if "unit_delta" not in tx_cols:
             conn.execute("ALTER TABLE transactions ADD COLUMN unit_delta REAL NOT NULL DEFAULT 0.0")
+        if "holding_id" not in tx_cols:
+            conn.execute("ALTER TABLE transactions ADD COLUMN holding_id INTEGER")
+        if "qty_delta" not in tx_cols:
+            conn.execute("ALTER TABLE transactions ADD COLUMN qty_delta REAL NOT NULL DEFAULT 0.0")
+        if "cash_holding_id" not in tx_cols:
+            conn.execute("ALTER TABLE transactions ADD COLUMN cash_holding_id INTEGER")
+        if "cash_qty_delta" not in tx_cols:
+            conn.execute("ALTER TABLE transactions ADD COLUMN cash_qty_delta REAL NOT NULL DEFAULT 0.0")
 
         # Ensure legacy chat_messages table supports reasoning / thinking tokens
         msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}

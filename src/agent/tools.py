@@ -14,11 +14,13 @@ from src.portfolio.core import (
     SLEEVE_LABELS,
     SLEEVE_NAMES,
     PortfolioDB,
+    apply_transaction_to_portfolio,
     compute_nav_stats,
     compute_portfolio_snapshot,
     compute_rebalance_plan,
     convert_daily_frame_to_currency,
     extract_sleeve_asset_breakdown,
+    revert_transaction_from_portfolio,
 )
 from src.quant.backtest import (
     analyze_correlations_and_crash_behavior,
@@ -267,7 +269,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "base_nav": {"type": "number", "description": "Starting NAV index for lock_nav (default 100.0)."},
                     "transaction": {
                         "type": "object",
-                        "description": "For add_transaction: {tx_date?, tx_type (DEPOSIT/WITHDRAW/BUY/SELL/DIVIDEND), sleeve, symbol?, quantity?, amount_idr, fee_idr?, notes?}.",
+                        "description": "For add_transaction: {tx_date?, tx_type (DEPOSIT/WITHDRAW/BUY/SELL/DIVIDEND), holding_id? (links & updates holding balance), cash_holding_id? (optional paired cash holding for BUY/SELL), sleeve?, symbol?, quantity?, amount_idr?, fee_idr?, notes?}.",
                     },
                     "transaction_id": {"type": "integer", "description": "For delete_transaction."},
                 },
@@ -911,37 +913,30 @@ class AgentToolExecutor:
                 tx_payload = args.get("transaction")
                 if not isinstance(tx_payload, dict):
                     return {"error": "Missing or invalid 'transaction' object."}, charts, False
-                tx = self.db.add_transaction(tx_payload)
-                if self.db.get_nav_state().get("locked"):
-                    delta = float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (-float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
-                    if delta != 0.0:
-                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
-                        row = self.db.record_nav_snapshot(tx["tx_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), cash_flow_delta_idr=delta)
-                        if row:
-                            ud = float(row.get("unit_delta_applied") or 0.0)
-                            self.db.set_transaction_unit_delta(int(tx["id"]), ud)
-                            tx["unit_delta"] = ud
+                try:
+                    tx = apply_transaction_to_portfolio(
+                        self.db,
+                        tx_payload,
+                        self.state.policy,
+                        self.state.daily_idr,
+                        watchlist=self.state.watchlist,
+                    )
+                except ValueError as exc:
+                    return {"error": str(exc)}, charts, False
                 return {"status": "saved", "transaction": tx, "summary": self.db.get_transaction_summary()}, charts, True
             if action == "delete_transaction":
                 tid = args.get("transaction_id")
                 if tid is None:
                     return {"error": "Missing 'transaction_id'."}, charts, False
-                tx = self.db.get_transaction(int(tid))
+                tx = revert_transaction_from_portfolio(
+                    self.db,
+                    int(tid),
+                    self.state.policy,
+                    self.state.daily_idr,
+                    watchlist=self.state.watchlist,
+                )
                 if not tx:
                     return {"status": "not_found", "transaction_id": int(tid)}, charts, False
-                self.db.delete_transaction(int(tid))
-                if self.db.get_nav_state().get("locked"):
-                    delta = -float(tx["amount_idr"]) if tx["tx_type"] == "DEPOSIT" else (float(tx["amount_idr"]) if tx["tx_type"] == "WITHDRAW" else 0.0)
-                    stored_ud = float(tx.get("unit_delta") or 0.0)
-                    if delta != 0.0 or abs(stored_ud) > 0:
-                        snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
-                        self.db.record_nav_snapshot(
-                            tx["tx_date"],
-                            float(snap["total_market_idr"]),
-                            float(snap["sgdidr_rate"]),
-                            cash_flow_delta_idr=delta,
-                            explicit_unit_delta=(-stored_ud if abs(stored_ud) > 0 else None),
-                        )
                 return {"status": "deleted", "transaction_id": int(tid), "summary": self.db.get_transaction_summary()}, charts, True
             return {"error": f"Unknown manage_nav_and_transactions action: {action}"}, charts, False
 

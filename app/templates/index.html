@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=35" />
+  <link rel="stylesheet" href="/static/app.css?v=36" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -539,20 +539,30 @@
   <div class="modal-backdrop" id="txModal" role="dialog" aria-modal="true" aria-labelledby="txModalTitle">
     <div class="modal-card">
       <div class="card-head">
-        <h3 class="card-title" id="txModalTitle">Log Transaction</h3>
+        <div>
+          <h3 class="card-title" id="txModalTitle">Log Transaction</h3>
+          <p class="card-sub">Updates your linked holding balance &amp; unitized NAV automatically</p>
+        </div>
         <button class="icon-btn icon-btn-sm" id="closeTxModalBtn" aria-label="Close">✕</button>
       </div>
       <div class="grid-2" style="margin-bottom:10px;">
-        <div class="fld-group"><label class="fld" for="txDate">Date</label><input type="date" id="txDate" /></div>
         <div class="fld-group"><label class="fld" for="txType">Type</label>
           <select id="txType">
-            <option value="DEPOSIT">Deposit (cash in)</option>
-            <option value="WITHDRAW">Withdraw (cash out)</option>
+            <option value="DEPOSIT">Deposit (cash in · +units)</option>
+            <option value="WITHDRAW">Withdraw (cash out · −units)</option>
             <option value="BUY">Buy Asset</option>
             <option value="SELL">Sell Asset</option>
-            <option value="DIVIDEND">Dividend / Coupon</option>
+            <option value="DIVIDEND">Dividend / Coupon (+NAV)</option>
           </select>
         </div>
+        <div class="fld-group"><label class="fld" for="txDate">Date</label><input type="date" id="txDate" /></div>
+      </div>
+      <div class="fld-group" style="margin-bottom:8px;">
+        <label class="fld" for="txHoldingId">Linked Holding</label>
+        <select id="txHoldingId"></select>
+        <div class="muted" id="txHoldingInfo" style="font-size:11.5px;margin-top:4px;"></div>
+      </div>
+      <div class="grid-2" id="txManualFields" style="margin-bottom:10px;display:none;">
         <div class="fld-group"><label class="fld" for="txSleeve">Sleeve</label>
           <select id="txSleeve">
             <option value="cash_idr">IDR Cash / Deposito</option>
@@ -566,10 +576,18 @@
           </select>
         </div>
         <div class="fld-group"><label class="fld" for="txSymbol">Symbol (optional)</label><input type="text" id="txSymbol" placeholder="e.g. BBCA.JK, SGD" /></div>
-        <div class="fld-group"><label class="fld" for="txAmount">Amount (IDR)</label><input type="number" id="txAmount" min="0" step="any" placeholder="e.g. 10000000" /></div>
-        <div class="fld-group"><label class="fld" for="txFee">Fee / Spread (IDR)</label><input type="number" id="txFee" min="0" step="any" value="0" /></div>
       </div>
-      <div class="fld-group" style="margin-bottom:14px;"><label class="fld" for="txNotes">Notes (optional)</label><input type="text" id="txNotes" placeholder="e.g. Monthly top-up, dividend payout" /></div>
+      <div class="fld-group" id="txCashWrap" style="margin-bottom:10px;display:none;">
+        <label class="fld" for="txCashHoldingId" id="txCashLabel">Cash Account (optional)</label>
+        <select id="txCashHoldingId"></select>
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="fld-group" id="txQtyWrap" style="display:none;"><label class="fld" for="txQty" id="txQtyLabel">Quantity</label><input type="number" id="txQty" min="0" step="any" inputmode="decimal" placeholder="Auto from amount" /></div>
+        <div class="fld-group"><label class="fld" for="txAmount">Amount (IDR)</label><input type="number" id="txAmount" min="0" step="any" inputmode="decimal" placeholder="e.g. 10000000" /></div>
+        <div class="fld-group"><label class="fld" for="txFee">Fee / Spread (IDR)</label><input type="number" id="txFee" min="0" step="any" inputmode="decimal" value="0" /></div>
+      </div>
+      <div class="fld-group" style="margin-bottom:10px;"><label class="fld" for="txNotes">Notes (optional)</label><input type="text" id="txNotes" placeholder="e.g. Monthly top-up, dividend payout" /></div>
+      <div id="txImpactPreview" style="font-size:12px;line-height:1.45;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:14px;color:var(--text-muted);"></div>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelTxModalBtn">Cancel</button>
         <button class="btn btn-primary" id="saveTxBtn">Save Transaction</button>
@@ -639,7 +657,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=35"></script>
-  <script src="/static/app.js?v=35"></script>
+  <script src="/static/charts.js?v=36"></script>
+  <script src="/static/app.js?v=36"></script>
 </body>
 </html>

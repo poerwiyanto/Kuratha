@@ -719,9 +719,13 @@ function renderTxCard() {
 
   body.innerHTML = txs.map(t => {
     const cls = (t.tx_type === 'DEPOSIT' || t.tx_type === 'DIVIDEND') ? 'badge-green' : t.tx_type === 'WITHDRAW' ? 'badge-red' : 'badge-blue';
+    const ud = Number(t.unit_delta || 0);
+    const navMeta = Math.abs(ud) >= 0.01 ? ` · NAV ${ud > 0 ? '+' : ''}${Math.round(ud).toLocaleString()} units` : '';
+    const qd = Number(t.qty_delta || 0);
+    const qtyMeta = (t.holding_id && Math.abs(qd) > 0 && t.sleeve !== 'cash_idr') ? ` (${qd > 0 ? '+' : ''}${qd.toLocaleString(undefined, { maximumFractionDigits: 4 })})` : '';
     return `<tr>
       <td><strong>${escHtml(t.tx_date)}</strong><br/><span class="badge ${cls}" style="margin-top:2px;">${escHtml(t.tx_type)}</span></td>
-      <td>${escHtml(t.symbol || t.sleeve)}<div class="holding-meta">${escHtml(t.notes || t.sleeve)}</div></td>
+      <td>${escHtml(t.symbol || t.sleeve)}${escHtml(qtyMeta)}<div class="holding-meta">${escHtml(t.notes || t.sleeve)}${escHtml(navMeta)}</div></td>
       <td class="num"><strong>${fAmt(t.amount_idr)}</strong>${t.fee_idr > 0 ? `<div class="holding-meta">fee ${fAmt(t.fee_idr)}</div>` : ''}</td>
       <td class="num"><button class="icon-btn icon-btn-sm icon-btn-danger" data-del-tx="${t.id}" aria-label="Delete transaction">${ICON_TRASH}</button></td>
     </tr>`;
@@ -1971,36 +1975,193 @@ function wireEvents() {
     }
   });
 
-  // Transactions Modal & Delete
+  // Transactions Modal (holding-linked + live NAV impact preview) & Delete
+  function _getTxHoldingById(idStr) {
+    const id = Number(idStr);
+    if (!id) return null;
+    return (PORTFOLIO_DATA?.snapshot?.holdings || []).find(h => Number(h.id) === id) || null;
+  }
+
+  function populateTxModalHoldings() {
+    const holdings = PORTFOLIO_DATA?.snapshot?.holdings || [];
+    const sel = document.getElementById('txHoldingId');
+    const cSel = document.getElementById('txCashHoldingId');
+    const txType = document.getElementById('txType').value;
+
+    const opts = holdings.map(h => {
+      const qtyStr = Number(h.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 });
+      const valStr = fmtIdrInCurr(h.market_value_idr, 'IDR');
+      return `<option value="${h.id}">${escHtml(h.name)} (${escHtml(h.symbol)}) · ${h.unit_type === 'idr' ? valStr : `${qtyStr} ${escHtml(h.unit_type)}`}</option>`;
+    });
+    opts.push('<option value="">Log only (do not modify any holding)</option>');
+    sel.innerHTML = opts.join('');
+
+    // Smart default: cash/FX holding for DEPOSIT/WITHDRAW/DIVIDEND, or first holding otherwise
+    if (holdings.length) {
+      const preferCash = txType === 'DEPOSIT' || txType === 'WITHDRAW' || txType === 'DIVIDEND';
+      const best = preferCash
+        ? (holdings.find(h => h.sleeve === 'cash_idr') || holdings.find(h => h.sleeve === 'fx_reserve') || holdings[0])
+        : (holdings.find(h => h.sleeve !== 'cash_idr') || holdings[0]);
+      sel.value = String(best.id);
+    } else {
+      sel.value = '';
+    }
+
+    const cashHoldings = holdings.filter(h => h.sleeve === 'cash_idr' || h.sleeve === 'fx_reserve');
+    cSel.innerHTML = '<option value="">None (external / do not touch cash)</option>' + cashHoldings.map(h => {
+      const valStr = fmtIdrInCurr(h.market_value_idr, 'IDR');
+      return `<option value="${h.id}">${escHtml(h.name)} (${escHtml(h.symbol)}) · ${valStr}</option>`;
+    }).join('');
+    syncTxModalUI();
+  }
+
+  function updateTxImpactPreview() {
+    const box = document.getElementById('txImpactPreview');
+    const txType = document.getElementById('txType').value;
+    const h = _getTxHoldingById(document.getElementById('txHoldingId').value);
+    const ch = _getTxHoldingById(document.getElementById('txCashHoldingId').value);
+    const amt = Math.max(0, numVal('txAmount', 0));
+    const qty = Math.max(0, numVal('txQty', 0));
+    const fee = Math.max(0, numVal('txFee', 0));
+    const lines = [];
+
+    if (h) {
+      const isIdr = h.unit_type === 'idr';
+      const px = isIdr ? 1 : (Number(h.unit_price_idr) || 0);
+      const effQty = isIdr ? (txType === 'DIVIDEND' ? Math.max(0, amt - fee) : amt) : (qty > 0 ? qty : (px > 0 ? amt / px : 0));
+      const sign = (txType === 'WITHDRAW' || txType === 'SELL') ? -1 : 1;
+      const newQty = Number(h.quantity) + sign * effQty;
+      const fmtQ = v => isIdr ? fmtIdrInCurr(v, 'IDR') : `${Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${h.unit_type}`;
+      lines.push(`<strong>Holding:</strong> ${escHtml(h.name)} ${sign > 0 ? '+' : '−'}${fmtQ(effQty)} → <strong>${fmtQ(Math.max(0, newQty))}</strong>${newQty < -1e-6 ? ' <span class="pnl-neg">(insufficient balance)</span>' : ''}`);
+    } else {
+      lines.push('<strong>Holding:</strong> Log-only entry (no holding balance changed)');
+    }
+
+    if (ch && (txType === 'BUY' || txType === 'SELL') && (!h || ch.id !== h.id)) {
+      const cIsIdr = ch.unit_type === 'idr';
+      const cPx = cIsIdr ? 1 : (Number(ch.unit_price_idr) || 1);
+      const deltaIdr = txType === 'BUY' ? -(amt + fee) : Math.max(0, amt - fee);
+      const cQty = Math.abs(deltaIdr) / cPx;
+      const fmtC = v => cIsIdr ? fmtIdrInCurr(v, 'IDR') : `${Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 })} ${ch.unit_type}`;
+      lines.push(`<strong>Cash:</strong> ${escHtml(ch.name)} ${deltaIdr >= 0 ? '+' : '−'}${fmtC(cQty)}`);
+    }
+
+    const navLocked = !!NAV_DATA?.nav_state?.locked;
+    if (navLocked) {
+      const latestNav = Number(NAV_DATA?.stats?.latest_nav_idr || NAV_DATA?.nav_state?.base_nav || 100);
+      if (txType === 'DEPOSIT' && amt > 0) {
+        const uAdd = amt / Math.max(1e-6, latestNav);
+        lines.push(`<strong>NAV Impact:</strong> <span class="pnl-pos">+${Math.round(uAdd).toLocaleString()} units</span> added at NAV ${latestNav.toFixed(2)} (NAV stays smooth)`);
+      } else if (txType === 'WITHDRAW' && amt > 0) {
+        const uSub = amt / Math.max(1e-6, latestNav);
+        lines.push(`<strong>NAV Impact:</strong> <span class="pnl-neg">−${Math.round(uSub).toLocaleString()} units</span> redeemed at NAV ${latestNav.toFixed(2)} (NAV stays smooth)`);
+      } else if (txType === 'DIVIDEND') {
+        lines.push('<strong>NAV Impact:</strong> Units unchanged — dividend increases Portfolio NAV');
+      } else {
+        lines.push('<strong>NAV Impact:</strong> Units unchanged (internal trade / reallocation)');
+      }
+    } else {
+      lines.push('<strong>NAV Impact:</strong> Lock NAV = 100 on the Portfolio NAV card to track unitized performance');
+    }
+    box.innerHTML = lines.join('<br/>');
+  }
+
+  function syncTxModalUI() {
+    const txType = document.getElementById('txType').value;
+    const h = _getTxHoldingById(document.getElementById('txHoldingId').value);
+    const infoEl = document.getElementById('txHoldingInfo');
+    const manEl = document.getElementById('txManualFields');
+    const qtyWrap = document.getElementById('txQtyWrap');
+    const qtyLbl = document.getElementById('txQtyLabel');
+    const cashWrap = document.getElementById('txCashWrap');
+    const cashLbl = document.getElementById('txCashLabel');
+
+    if (h) {
+      manEl.style.display = 'none';
+      const isIdr = h.unit_type === 'idr';
+      qtyWrap.style.display = isIdr ? 'none' : 'block';
+      qtyLbl.textContent = `Quantity (${h.unit_type})`;
+      const pxStr = !isIdr && h.unit_price_idr ? ` · live price ${fmtIdrInCurr(h.unit_price_idr, 'IDR')}/${h.unit_type}` : '';
+      const balStr = isIdr ? fmtIdrInCurr(h.quantity, 'IDR') : `${Number(h.quantity).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${h.unit_type}`;
+      infoEl.textContent = `Current balance: ${balStr}${pxStr}`;
+    } else {
+      manEl.style.display = 'grid';
+      qtyWrap.style.display = 'none';
+      infoEl.textContent = 'Records in transaction history only without changing holding quantities.';
+    }
+
+    const showCash = (txType === 'BUY' || txType === 'SELL') && document.getElementById('txCashHoldingId').options.length > 1;
+    cashWrap.style.display = showCash ? 'block' : 'none';
+    cashLbl.textContent = txType === 'BUY' ? 'Deduct from Cash Holding (optional)' : 'Credit Proceeds to Cash Holding (optional)';
+    updateTxImpactPreview();
+  }
+
   document.getElementById('openTxModalBtn').addEventListener('click', () => {
     document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('txType').value = 'DEPOSIT';
     document.getElementById('txAmount').value = '';
+    document.getElementById('txQty').value = '';
     document.getElementById('txFee').value = '0';
     document.getElementById('txSymbol').value = '';
     document.getElementById('txNotes').value = '';
+    populateTxModalHoldings();
     document.getElementById('txModal').classList.add('open');
   });
+  document.getElementById('txType').addEventListener('change', () => {
+    populateTxModalHoldings();
+  });
+  document.getElementById('txHoldingId').addEventListener('change', () => {
+    document.getElementById('txQty').value = '';
+    syncTxModalUI();
+  });
+  document.getElementById('txCashHoldingId').addEventListener('change', updateTxImpactPreview);
+  document.getElementById('txAmount').addEventListener('input', () => {
+    const h = _getTxHoldingById(document.getElementById('txHoldingId').value);
+    const amt = numVal('txAmount', 0);
+    if (h && h.unit_type !== 'idr' && Number(h.unit_price_idr) > 0) {
+      document.getElementById('txQty').value = amt > 0 ? Number((amt / Number(h.unit_price_idr)).toFixed(6)) : '';
+    }
+    updateTxImpactPreview();
+  });
+  document.getElementById('txQty').addEventListener('input', () => {
+    const h = _getTxHoldingById(document.getElementById('txHoldingId').value);
+    const qty = numVal('txQty', 0);
+    if (h && h.unit_type !== 'idr' && Number(h.unit_price_idr) > 0) {
+      document.getElementById('txAmount').value = qty > 0 ? Math.round(qty * Number(h.unit_price_idr)) : '';
+    }
+    updateTxImpactPreview();
+  });
+  document.getElementById('txFee').addEventListener('input', updateTxImpactPreview);
   document.getElementById('closeTxModalBtn').addEventListener('click', () => document.getElementById('txModal').classList.remove('open'));
   document.getElementById('cancelTxModalBtn').addEventListener('click', () => document.getElementById('txModal').classList.remove('open'));
   document.getElementById('saveTxBtn').addEventListener('click', async () => {
     const amt = numVal('txAmount', 0);
-    if (amt <= 0) { showToast('Enter an amount > 0', 'err'); return; }
+    const qty = numVal('txQty', 0);
+    const hidStr = document.getElementById('txHoldingId').value;
+    const cidStr = document.getElementById('txCashHoldingId').value;
+    if (amt <= 0 && qty <= 0) { showToast('Enter an amount or quantity > 0', 'err'); return; }
     try {
       await api('/api/v1/transactions', {
         method: 'POST',
         body: JSON.stringify({
           tx_date: document.getElementById('txDate').value,
           tx_type: document.getElementById('txType').value,
+          holding_id: hidStr ? Number(hidStr) : null,
+          cash_holding_id: cidStr ? Number(cidStr) : null,
           sleeve: document.getElementById('txSleeve').value,
           symbol: document.getElementById('txSymbol').value.trim(),
-          amount_idr: amt,
+          quantity: qty > 0 ? qty : 0,
+          amount_idr: amt > 0 ? amt : 0,
           fee_idr: Math.max(0, numVal('txFee', 0)),
           notes: document.getElementById('txNotes').value.trim()
         })
       });
       document.getElementById('txModal').classList.remove('open');
+      PORTFOLIO_DATA = await api('/api/v1/portfolio');
+      renderPortfolioLedger();
       await refreshNavAndTx();
-      showToast('Transaction logged');
+      refreshPortfolioRisk();
+      showToast('Transaction saved & holdings updated');
     } catch (err) {
       showToast(err.message, 'err');
     }
@@ -2008,12 +2169,15 @@ function wireEvents() {
   document.getElementById('txBody').addEventListener('click', async e => {
     const btn = e.target.closest('[data-del-tx]');
     if (!btn) return;
-    const ok = await confirmAction({ title: 'Delete Transaction', message: 'Remove this transaction from your ledger?', okLabel: 'Delete' });
+    const ok = await confirmAction({ title: 'Delete Transaction', message: 'Remove this transaction and revert its holding & NAV unit changes?', okLabel: 'Delete & Revert' });
     if (!ok) return;
     try {
       await api(`/api/v1/transactions/${btn.dataset.delTx}`, { method: 'DELETE' });
+      PORTFOLIO_DATA = await api('/api/v1/portfolio');
+      renderPortfolioLedger();
       await refreshNavAndTx();
-      showToast('Transaction deleted');
+      refreshPortfolioRisk();
+      showToast('Transaction deleted & reverted');
     } catch (err) {
       showToast(err.message, 'err');
     }

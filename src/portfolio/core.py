@@ -173,6 +173,10 @@ class PortfolioDB:
                     amount_idr REAL NOT NULL DEFAULT 0.0,
                     fee_idr REAL NOT NULL DEFAULT 0.0,
                     unit_delta REAL NOT NULL DEFAULT 0.0,
+                    holding_id INTEGER,
+                    qty_delta REAL NOT NULL DEFAULT 0.0,
+                    cash_holding_id INTEGER,
+                    cash_qty_delta REAL NOT NULL DEFAULT 0.0,
                     notes TEXT DEFAULT '',
                     created_at TEXT NOT NULL
                 );
@@ -196,6 +200,14 @@ class PortfolioDB:
             tx_cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
             if "unit_delta" not in tx_cols:
                 conn.execute("ALTER TABLE transactions ADD COLUMN unit_delta REAL NOT NULL DEFAULT 0.0")
+            if "holding_id" not in tx_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN holding_id INTEGER")
+            if "qty_delta" not in tx_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN qty_delta REAL NOT NULL DEFAULT 0.0")
+            if "cash_holding_id" not in tx_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN cash_holding_id INTEGER")
+            if "cash_qty_delta" not in tx_cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN cash_qty_delta REAL NOT NULL DEFAULT 0.0")
             msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(chat_messages)").fetchall()}
             if "reasoning" not in msg_cols:
                 conn.execute("ALTER TABLE chat_messages ADD COLUMN reasoning TEXT DEFAULT ''")
@@ -208,6 +220,30 @@ class PortfolioDB:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM holdings ORDER BY sleeve, id").fetchall()
             return [dict(r) for r in rows]
+
+    def get_holding(self, holding_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM holdings WHERE id=?", (int(holding_id),)).fetchone()
+            return dict(row) if row else None
+
+    def adjust_holding_quantity(
+        self,
+        holding_id: int,
+        qty_delta: float,
+        new_avg_cost_idr: float | None = None,
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM holdings WHERE id=?", (int(holding_id),)).fetchone()
+            if not row:
+                return None
+            new_qty = max(0.0, float(row["quantity"]) + float(qty_delta))
+            avg_c = float(row["avg_cost_idr"]) if new_avg_cost_idr is None else max(0.0, float(new_avg_cost_idr))
+            conn.execute(
+                "UPDATE holdings SET quantity=?, avg_cost_idr=?, updated_at=? WHERE id=?",
+                (new_qty, avg_c, _utc_now(), int(holding_id)),
+            )
+            conn.commit()
+            return dict(conn.execute("SELECT * FROM holdings WHERE id=?", (int(holding_id),)).fetchone())
 
     def upsert_holding(self, payload: dict[str, Any]) -> dict[str, Any]:
         sleeve = str(payload["sleeve"])
@@ -510,15 +546,25 @@ class PortfolioDB:
         qty = float(payload.get("quantity") or 0.0)
         symbol = str(payload.get("symbol") or "").strip().upper()
         notes = str(payload.get("notes") or "").strip()
+        holding_id = int(payload["holding_id"]) if payload.get("holding_id") is not None else None
+        qty_delta = float(payload.get("qty_delta") or 0.0)
+        cash_holding_id = int(payload["cash_holding_id"]) if payload.get("cash_holding_id") is not None else None
+        cash_qty_delta = float(payload.get("cash_qty_delta") or 0.0)
         now = _utc_now()
 
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO transactions (tx_date, tx_type, sleeve, symbol, quantity, amount_idr, fee_idr, notes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO transactions (
+                    tx_date, tx_type, sleeve, symbol, quantity, amount_idr, fee_idr,
+                    holding_id, qty_delta, cash_holding_id, cash_qty_delta, notes, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (tx_date, tx_type, sleeve, symbol, qty, amount_idr, fee_idr, notes, now),
+                (
+                    tx_date, tx_type, sleeve, symbol, qty, amount_idr, fee_idr,
+                    holding_id, qty_delta, cash_holding_id, cash_qty_delta, notes, now,
+                ),
             )
             tid = int(cur.lastrowid)
             conn.commit()
@@ -662,6 +708,180 @@ class PortfolioDB:
             row = dict(conn.execute("SELECT * FROM nav_snapshots WHERE date=?", (date_str,)).fetchone())
             row["unit_delta_applied"] = units - units_before
             return row
+
+
+def apply_transaction_to_portfolio(
+    db: PortfolioDB,
+    payload: dict[str, Any],
+    policy: dict[str, Any],
+    daily_idr: pd.DataFrame,
+    watchlist: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Record a transaction, update linked holding(s) atomically, and adjust unitized NAV if locked."""
+    tx_type = str(payload.get("tx_type", "")).strip().upper()
+    if tx_type not in TX_TYPES:
+        raise ValueError(f"Invalid tx_type '{tx_type}'. Expected one of {TX_TYPES}.")
+
+    snap_before = compute_portfolio_snapshot(db, policy, daily_idr, watchlist=watchlist)
+    by_id = {int(h["id"]): h for h in snap_before["holdings"]}
+
+    raw_hid = payload.get("holding_id")
+    holding_id = int(raw_hid) if raw_hid not in (None, "", 0, "0") else None
+    raw_cid = payload.get("cash_holding_id")
+    cash_holding_id = int(raw_cid) if raw_cid not in (None, "", 0, "0") else None
+    if cash_holding_id == holding_id:
+        cash_holding_id = None
+
+    amount_idr = max(0.0, float(payload.get("amount_idr") or 0.0))
+    fee_idr = max(0.0, float(payload.get("fee_idr") or 0.0))
+    qty_in = max(0.0, float(payload.get("quantity") or 0.0))
+
+    eff_payload = dict(payload)
+    eff_payload["tx_type"] = tx_type
+    qty_delta = 0.0
+    cash_qty_delta = 0.0
+    new_avg_cost: float | None = None
+
+    if holding_id is not None:
+        h = by_id.get(holding_id)
+        if not h:
+            raise ValueError(f"Selected holding (id={holding_id}) not found.")
+        eff_payload["sleeve"] = h["sleeve"]
+        eff_payload["symbol"] = h["symbol"]
+        unit_type = str(h.get("unit_type") or "idr").lower()
+        unit_px = 1.0 if unit_type == "idr" else float(h.get("unit_price_idr") or 0.0)
+
+        if qty_in > 0:
+            qty_abs = qty_in
+            if amount_idr <= 0 and unit_px > 0:
+                amount_idr = qty_abs * unit_px
+        elif amount_idr > 0:
+            if unit_type == "idr":
+                qty_abs = amount_idr
+            elif unit_px > 0:
+                qty_abs = amount_idr / unit_px
+            else:
+                raise ValueError(f"Enter quantity for '{h['name']}' (no live unit price available).")
+        else:
+            raise ValueError("Enter a positive amount or quantity.")
+
+        old_qty = float(h["quantity"])
+        if tx_type in ("DEPOSIT", "BUY"):
+            qty_delta = qty_abs
+            old_avg = float(h.get("avg_cost_idr") or 0.0)
+            if unit_type != "idr" and old_avg > 0 and (old_qty + qty_abs) > 0 and amount_idr > 0:
+                new_avg_cost = (old_qty * old_avg + amount_idr) / (old_qty + qty_abs)
+        elif tx_type == "DIVIDEND":
+            net_div = max(0.0, amount_idr - fee_idr)
+            qty_delta = net_div if unit_type == "idr" else qty_abs
+        elif tx_type in ("WITHDRAW", "SELL"):
+            if qty_abs > old_qty + 1e-6:
+                raise ValueError(
+                    f"Insufficient balance in {h['name']}: held {old_qty:g} {unit_type}, cannot deduct {qty_abs:g}."
+                )
+            qty_delta = -min(old_qty, qty_abs)
+
+        eff_payload["quantity"] = qty_abs
+        eff_payload["amount_idr"] = round(amount_idr, 2)
+        eff_payload["holding_id"] = holding_id
+        eff_payload["qty_delta"] = qty_delta
+    else:
+        if amount_idr <= 0:
+            raise ValueError("Enter an amount > 0.")
+
+    if cash_holding_id is not None and tx_type in ("BUY", "SELL"):
+        ch = by_id.get(cash_holding_id)
+        if not ch:
+            raise ValueError(f"Selected cash holding (id={cash_holding_id}) not found.")
+        c_unit = str(ch.get("unit_type") or "idr").lower()
+        c_px = 1.0 if c_unit == "idr" else float(ch.get("unit_price_idr") or 0.0)
+        if c_px <= 0:
+            raise ValueError(f"Cash holding '{ch['name']}' has no valid unit price.")
+        if tx_type == "BUY":
+            needed_qty = (amount_idr + fee_idr) / c_px
+            if needed_qty > float(ch["quantity"]) + 1e-6:
+                raise ValueError(
+                    f"Insufficient cash in {ch['name']}: held {float(ch['quantity']):g} {c_unit}, need {needed_qty:g}."
+                )
+            cash_qty_delta = -min(float(ch["quantity"]), needed_qty)
+        else:
+            cash_qty_delta = max(0.0, amount_idr - fee_idr) / c_px
+        eff_payload["cash_holding_id"] = cash_holding_id
+        eff_payload["cash_qty_delta"] = cash_qty_delta
+    else:
+        eff_payload["cash_holding_id"] = None
+        eff_payload["cash_qty_delta"] = 0.0
+
+    # Apply holding mutations
+    if holding_id is not None and abs(qty_delta) > 0:
+        db.adjust_holding_quantity(holding_id, qty_delta, new_avg_cost_idr=new_avg_cost)
+    if cash_holding_id is not None and abs(cash_qty_delta) > 0:
+        db.adjust_holding_quantity(cash_holding_id, cash_qty_delta)
+
+    tx = db.add_transaction(eff_payload)
+
+    # Update unitized NAV if locked (DEPOSIT adds units, WITHDRAW removes units; BUY/SELL/DIVIDEND keep units fixed)
+    if db.get_nav_state().get("locked"):
+        cf_delta = 0.0
+        if tx["tx_type"] == "DEPOSIT":
+            cf_delta = float(tx["amount_idr"])
+        elif tx["tx_type"] == "WITHDRAW":
+            cf_delta = -float(tx["amount_idr"])
+        snap_after = compute_portfolio_snapshot(db, policy, daily_idr, watchlist=watchlist)
+        row = db.record_nav_snapshot(
+            tx["tx_date"],
+            float(snap_after["total_market_idr"]),
+            float(snap_after["sgdidr_rate"]),
+            cash_flow_delta_idr=cf_delta,
+        )
+        if row:
+            ud = float(row.get("unit_delta_applied") or 0.0)
+            if abs(ud) > 0:
+                db.set_transaction_unit_delta(int(tx["id"]), ud)
+                tx["unit_delta"] = ud
+    return tx
+
+
+def revert_transaction_from_portfolio(
+    db: PortfolioDB,
+    tx_id: int,
+    policy: dict[str, Any],
+    daily_idr: pd.DataFrame,
+    watchlist: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Delete a transaction and cleanly revert any linked holding quantity changes and NAV unit delta."""
+    tx = db.get_transaction(int(tx_id))
+    if not tx:
+        return None
+
+    hid = tx.get("holding_id")
+    qd = float(tx.get("qty_delta") or 0.0)
+    if hid is not None and abs(qd) > 0:
+        db.adjust_holding_quantity(int(hid), -qd)
+
+    cid = tx.get("cash_holding_id")
+    cqd = float(tx.get("cash_qty_delta") or 0.0)
+    if cid is not None and abs(cqd) > 0:
+        db.adjust_holding_quantity(int(cid), -cqd)
+
+    db.delete_transaction(int(tx_id))
+
+    if db.get_nav_state().get("locked"):
+        cf_delta = 0.0
+        if tx["tx_type"] == "DEPOSIT":
+            cf_delta = -float(tx["amount_idr"])
+        elif tx["tx_type"] == "WITHDRAW":
+            cf_delta = float(tx["amount_idr"])
+        stored_ud = float(tx.get("unit_delta") or 0.0)
+        snap_after = compute_portfolio_snapshot(db, policy, daily_idr, watchlist=watchlist)
+        db.record_nav_snapshot(
+            tx["tx_date"],
+            float(snap_after["total_market_idr"]),
+            float(snap_after["sgdidr_rate"]),
+            cash_flow_delta_idr=cf_delta,
+            explicit_unit_delta=(-stored_ud if abs(stored_ud) > 0 else None),
+        )
+    return tx
 
 
 def compute_nav_stats(nav_state: dict[str, Any], snaps: list[dict[str, Any]]) -> dict[str, Any]:

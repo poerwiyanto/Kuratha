@@ -15,11 +15,13 @@ from src.portfolio.core import (
     EXTRA_FX_UNITS,
     SLEEVE_LABELS,
     SLEEVE_NAMES,
+    apply_transaction_to_portfolio,
     compute_nav_stats,
     compute_portfolio_snapshot,
     compute_rebalance_plan,
     convert_daily_frame_to_currency,
     extract_sleeve_asset_breakdown,
+    revert_transaction_from_portfolio,
 )
 from src.quant.risk import compute_portfolio_risk_metrics
 
@@ -66,8 +68,10 @@ class TransactionReq(BaseModel):
     tx_type: str
     sleeve: str = "cash_idr"
     symbol: str = ""
+    holding_id: int | None = None
+    cash_holding_id: int | None = None
     quantity: float = 0.0
-    amount_idr: float = Field(ge=0.0)
+    amount_idr: float = Field(default=0.0, ge=0.0)
     fee_idr: float = Field(default=0.0, ge=0.0)
     notes: str = ""
 
@@ -301,49 +305,30 @@ def api_list_transactions(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
 def api_add_transaction(req: TransactionReq, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     ctx.state.ensure_fresh()
     try:
-        tx = ctx.db.add_transaction(req.model_dump())
+        tx = apply_transaction_to_portfolio(
+            ctx.db,
+            req.model_dump(),
+            ctx.state.policy,
+            ctx.state.daily_idr,
+            watchlist=ctx.state.watchlist,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    # External cash flows adjust unit count at prevailing NAV so deposits/withdrawals never distort NAV
-    if ctx.db.get_nav_state().get("locked"):
-        delta = 0.0
-        if tx["tx_type"] == "DEPOSIT":
-            delta = float(tx["amount_idr"])
-        elif tx["tx_type"] == "WITHDRAW":
-            delta = -float(tx["amount_idr"])
-        if delta != 0.0:
-            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist)
-            row = ctx.db.record_nav_snapshot(tx["tx_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), cash_flow_delta_idr=delta)
-            if row:
-                ud = float(row.get("unit_delta_applied") or 0.0)
-                ctx.db.set_transaction_unit_delta(int(tx["id"]), ud)
-                tx["unit_delta"] = ud
     return {"transaction": tx, "summary": ctx.db.get_transaction_summary()}
 
 
 @router.delete("/api/v1/transactions/{tx_id}")
 def api_delete_transaction(tx_id: int, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
-    tx = ctx.db.get_transaction(tx_id)
+    ctx.state.ensure_fresh()
+    tx = revert_transaction_from_portfolio(
+        ctx.db,
+        tx_id,
+        ctx.state.policy,
+        ctx.state.daily_idr,
+        watchlist=ctx.state.watchlist,
+    )
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found.")
-    ctx.db.delete_transaction(tx_id)
-    if ctx.db.get_nav_state().get("locked"):
-        delta = 0.0
-        if tx["tx_type"] == "DEPOSIT":
-            delta = -float(tx["amount_idr"])
-        elif tx["tx_type"] == "WITHDRAW":
-            delta = float(tx["amount_idr"])
-        stored_ud = float(tx.get("unit_delta") or 0.0)
-        if delta != 0.0 or abs(stored_ud) > 0:
-            ctx.state.ensure_fresh()
-            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist)
-            ctx.db.record_nav_snapshot(
-                tx["tx_date"],
-                float(snap["total_market_idr"]),
-                float(snap["sgdidr_rate"]),
-                cash_flow_delta_idr=delta,
-                explicit_unit_delta=(-stored_ud if abs(stored_ud) > 0 else None),
-            )
     return {"deleted": True, "id": tx_id}
 
 

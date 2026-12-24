@@ -192,7 +192,11 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     rk = client.get("/api/v1/portfolio/risk").json()
                     self.assertIn("fx_breakdown_used", rk)
 
-                    # Lock initial NAV = 100 & verify deposit adjusts units and DELETE reverts them cleanly
+                    # Lock initial NAV = 100 & verify holding-linked DEPOSIT, WITHDRAW, BUY, SELL, DIVIDEND & DELETE revert
+                    cash_h = client.post("/api/v1/holdings", json={
+                        "sleeve": "cash_idr", "symbol": "IDR", "name": "IDR Cash",
+                        "quantity": 20_000_000, "unit_type": "idr"
+                    }).json()
                     lk = client.post("/api/v1/portfolio/nav/lock", json={"base_date": "2026-12-10", "base_nav": 100.0})
                     self.assertEqual(lk.status_code, 200)
                     self.assertEqual(lk.json()["snapshots"][0]["nav_idr"], 100.0)
@@ -200,17 +204,59 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     self.assertEqual(client.post("/api/v1/transactions", json={
                         "tx_date": "9999-99-99", "tx_type": "DEPOSIT", "sleeve": "cash_idr", "amount_idr": 10_000
                     }).status_code, 400)
+                    # 1) Linked DEPOSIT: increases IDR Cash by +50M AND adds units so NAV stays 100.00
                     tx_r = client.post("/api/v1/transactions", json={
                         "tx_date": lk.json()["nav_state"]["base_date"],
-                        "tx_type": "DEPOSIT", "sleeve": "cash_idr", "amount_idr": 50_000_000, "fee_idr": 0
+                        "tx_type": "DEPOSIT", "holding_id": cash_h["id"], "amount_idr": 50_000_000, "fee_idr": 0
                     })
                     self.assertEqual(tx_r.status_code, 200)
+                    cash_after_dep = next(h for h in client.get("/api/v1/portfolio").json()["snapshot"]["holdings"] if h["id"] == cash_h["id"])
+                    self.assertAlmostEqual(cash_after_dep["quantity"], 70_000_000.0, places=2)
                     nav_after = client.get("/api/v1/portfolio/nav").json()
                     self.assertIn("max_dd_sgd_pct", nav_after["stats"])
-                    self.assertGreater(nav_after["nav_state"]["total_units"], init_units)
-                    tx_id = tx_r.json()["transaction"]["id"]
-                    self.assertEqual(client.get("/api/v1/transactions").json()["summary"]["total_deposits_idr"], 50_000_000.0)
-                    self.assertEqual(client.delete(f"/api/v1/transactions/{tx_id}").status_code, 200)
+                    self.assertAlmostEqual(nav_after["nav_state"]["total_units"], init_units + 500_000.0, places=1)
+                    self.assertAlmostEqual(nav_after["stats"]["latest_nav_idr"], 100.0, places=2)
+                    # 2) Linked WITHDRAW: deducts IDR Cash by -10M AND reduces units so NAV stays 100.00
+                    tx_w = client.post("/api/v1/transactions", json={
+                        "tx_date": lk.json()["nav_state"]["base_date"],
+                        "tx_type": "WITHDRAW", "holding_id": cash_h["id"], "amount_idr": 10_000_000, "fee_idr": 0
+                    })
+                    self.assertEqual(tx_w.status_code, 200)
+                    cash_after_w = next(h for h in client.get("/api/v1/portfolio").json()["snapshot"]["holdings"] if h["id"] == cash_h["id"])
+                    self.assertAlmostEqual(cash_after_w["quantity"], 60_000_000.0, places=2)
+                    nav_w = client.get("/api/v1/portfolio/nav").json()
+                    self.assertAlmostEqual(nav_w["nav_state"]["total_units"], init_units + 400_000.0, places=1)
+                    self.assertAlmostEqual(nav_w["stats"]["latest_nav_idr"], 100.0, places=2)
+                    # Over-withdraw must be rejected cleanly
+                    self.assertEqual(client.post("/api/v1/transactions", json={
+                        "tx_date": lk.json()["nav_state"]["base_date"],
+                        "tx_type": "WITHDRAW", "holding_id": cash_h["id"], "amount_idr": 999_000_000
+                    }).status_code, 400)
+                    # 3) Linked BUY with paired cash holding: adds shares & deducts cash, units unchanged
+                    u_pre_buy = nav_w["nav_state"]["total_units"]
+                    tx_b = client.post("/api/v1/transactions", json={
+                        "tx_date": lk.json()["nav_state"]["base_date"],
+                        "tx_type": "BUY", "holding_id": lot_stk.json()["id"], "cash_holding_id": cash_h["id"],
+                        "quantity": 100, "amount_idr": 500_000, "fee_idr": 0
+                    })
+                    self.assertEqual(tx_b.status_code, 200)
+                    snap_b = client.get("/api/v1/portfolio").json()["snapshot"]
+                    self.assertAlmostEqual(next(h for h in snap_b["holdings"] if h["id"] == lot_stk.json()["id"])["quantity"], 300.0, places=2)
+                    self.assertAlmostEqual(next(h for h in snap_b["holdings"] if h["id"] == cash_h["id"])["quantity"], 59_500_000.0, places=2)
+                    self.assertAlmostEqual(client.get("/api/v1/portfolio/nav").json()["nav_state"]["total_units"], u_pre_buy, places=1)
+                    # 4) Linked DIVIDEND: adds cash without adding units -> NAV increases > 100.00
+                    tx_d = client.post("/api/v1/transactions", json={
+                        "tx_date": lk.json()["nav_state"]["base_date"],
+                        "tx_type": "DIVIDEND", "holding_id": cash_h["id"], "amount_idr": 5_000_000, "fee_idr": 0
+                    })
+                    self.assertEqual(tx_d.status_code, 200)
+                    self.assertGreater(client.get("/api/v1/portfolio/nav").json()["stats"]["latest_nav_idr"], 100.0)
+                    # 5) Deleting all 4 transactions cleanly reverts both holdings and NAV units
+                    for del_id in (tx_d.json()["transaction"]["id"], tx_b.json()["transaction"]["id"], tx_w.json()["transaction"]["id"], tx_r.json()["transaction"]["id"]):
+                        self.assertEqual(client.delete(f"/api/v1/transactions/{del_id}").status_code, 200)
+                    snap_rev = client.get("/api/v1/portfolio").json()["snapshot"]
+                    self.assertAlmostEqual(next(h for h in snap_rev["holdings"] if h["id"] == cash_h["id"])["quantity"], 20_000_000.0, places=2)
+                    self.assertAlmostEqual(next(h for h in snap_rev["holdings"] if h["id"] == lot_stk.json()["id"])["quantity"], 200.0, places=2)
                     nav_reverted = client.get("/api/v1/portfolio/nav").json()
                     self.assertAlmostEqual(nav_reverted["nav_state"]["total_units"], init_units, places=1)
 
