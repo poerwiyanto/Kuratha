@@ -275,7 +275,7 @@ def api_portfolio_nav(currency: str = "IDR", ctx: AppContext = Depends(get_ctx))
 @router.post("/api/v1/portfolio/nav/lock")
 def api_lock_portfolio_nav(req: NavLockReq, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     ctx.state.ensure_fresh()
-    snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr)
+    snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist)
     dt = (req.base_date or snap["as_of_date"]).strip()
     base_sgd = float(snap["sgdidr_rate"])
     if "sgdidr" in ctx.state.daily_idr.columns:
@@ -312,7 +312,7 @@ def api_add_transaction(req: TransactionReq, ctx: AppContext = Depends(get_ctx))
         elif tx["tx_type"] == "WITHDRAW":
             delta = -float(tx["amount_idr"])
         if delta != 0.0:
-            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr)
+            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist)
             row = ctx.db.record_nav_snapshot(tx["tx_date"], float(snap["total_market_idr"]), float(snap["sgdidr_rate"]), cash_flow_delta_idr=delta)
             if row:
                 ud = float(row.get("unit_delta_applied") or 0.0)
@@ -336,7 +336,7 @@ def api_delete_transaction(tx_id: int, ctx: AppContext = Depends(get_ctx)) -> di
         stored_ud = float(tx.get("unit_delta") or 0.0)
         if delta != 0.0 or abs(stored_ud) > 0:
             ctx.state.ensure_fresh()
-            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr)
+            snap = compute_portfolio_snapshot(ctx.db, ctx.state.policy, ctx.state.daily_idr, watchlist=ctx.state.watchlist)
             ctx.db.record_nav_snapshot(
                 tx["tx_date"],
                 float(snap["total_market_idr"]),

@@ -75,19 +75,48 @@ class TestCopilotAgent(unittest.TestCase):
             self.assertIn("corp_rdpt", gap_sleeves)
             self.assertIn("idx_equity", gap_sleeves)
 
-            # Providing gap_assets fulfills the target-weight backtest cleanly
+            # Providing gap_assets fulfills the target-weight backtest & forecast cleanly
             r_bt_tgt, _, _ = ex.execute("run_historical_backtest", {
                 "weight_source": "target",
                 "gap_assets": {
-                    "fx_reserve": "SGD",
+                    "fx_reserve": "USD",
                     "rdpu": "1742",
                     "corp_rdpt": "2105",
-                    "idx_equity": "BBCA.JK",
+                    "idx_equity": "jkse_div",
                 },
-                "fx_sgd_weight": 0.5,
             })
             self.assertEqual(r_bt_tgt["weights_basis"], "target")
             self.assertIn("idr", r_bt_tgt)
+
+            r_wt_tgt, _, _ = ex.execute("run_wind_tunnel_forecast", {
+                "weight_source": "target",
+                "horizons": [1],
+                "n_paths": 500,
+                "gap_assets": {
+                    "fx_reserve": "USD",
+                    "rdpu": "1742",
+                    "corp_rdpt": "2105",
+                    "idx_equity": "jkse_div",
+                },
+            })
+            self.assertEqual(r_wt_tgt["assumptions_used"]["fx_weights_used"], {"usd": 1.0})
+            self.assertEqual(r_wt_tgt["assumptions_used"]["fx_source"], "gap_assets")
+            self.assertEqual(r_wt_tgt["assumptions_used"]["idx_mode_used"], "jkse_div")
+
+            # Daily-only IDX stocks (present in daily_idr but not monthly ret_idr) must be picked up
+            daily_only_idx = [
+                c for c in self.state.daily_idr.columns
+                if c.endswith(".JK") and c not in self.state.ret_idr.columns
+            ]
+            if daily_only_idx:
+                tk = daily_only_idx[0]
+                ex.execute("update_portfolio", {
+                    "action": "add_holding",
+                    "holding": {"sleeve": "idx_equity", "symbol": tk, "name": tk, "quantity": 100, "unit_type": "share", "avg_cost_idr": 1000},
+                })
+                r_wt_d, _, _ = ex.execute("run_wind_tunnel_forecast", {"horizons": [1], "n_paths": 500})
+                self.assertEqual(r_wt_d["assumptions_used"]["idx_mode_used"], "holdings")
+                self.assertIn(tk, r_wt_d["assumptions_used"]["idx_tickers_used"] or [])
 
             r_cr, _, _ = ex.execute("run_severe_crisis_stress", {})
             self.assertIn("afc_1998_buy_and_hold", r_cr)

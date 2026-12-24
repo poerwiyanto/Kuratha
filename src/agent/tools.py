@@ -388,22 +388,51 @@ class AgentToolExecutor:
         self,
         sl_bk: dict[str, dict[str, float]],
         args: dict[str, Any],
-    ) -> tuple[dict[str, dict[str, float]], list[str] | None, str | None]:
-        """Merge user-specified gap_assets into sleeve breakdown + optional idx_tickers / us_ticker overrides."""
+    ) -> tuple[dict[str, dict[str, float]], list[str] | None, str | None, str | None, dict[str, float] | None]:
+        """Merge user-specified gap_assets into sleeve breakdown + optional idx/us/fx overrides."""
         gap_map = args.get("gap_assets") if isinstance(args.get("gap_assets"), dict) else {}
         if not gap_map:
-            return sl_bk, None, None
+            return sl_bk, None, None, None, None
         merged = {k: dict(v) for k, v in sl_bk.items()}
         idx_override: list[str] | None = None
+        idx_mode_override: str | None = None
         us_override: str | None = None
+        fx_override: dict[str, float] | None = None
         avail = set(self.state.daily_idr.columns) | set(self.state.ret_idr.columns)
 
         for sl, val in gap_map.items():
+            if sl == "fx_reserve":
+                if isinstance(val, dict):
+                    raw_fx = {}
+                    for k, v in val.items():
+                        ck = str(k).strip().lower()
+                        if ck.endswith("idr") and len(ck) == 6:
+                            ck = ck[:3]
+                        try:
+                            fv = max(0.0, float(v))
+                        except (TypeError, ValueError):
+                            fv = 0.0
+                        if ck and fv > 0:
+                            raw_fx[ck] = fv
+                    if raw_fx:
+                        tot = sum(raw_fx.values()) or 1.0
+                        fx_override = {k: round(v / tot, 4) for k, v in raw_fx.items()}
+                else:
+                    fx_items = [str(x).strip().lower() for x in (val if isinstance(val, list) else [val]) if str(x).strip()]
+                    norm_fx = [c[:3] if (c.endswith("idr") and len(c) == 6) else c for c in fx_items]
+                    if norm_fx:
+                        w_each = round(1.0 / len(norm_fx), 4)
+                        fx_override = {c: w_each for c in norm_fx}
+                continue
             items = [str(x).strip() for x in (val if isinstance(val, list) else [val]) if str(x).strip()]
             if not items:
                 continue
             if sl == "idx_equity":
-                idx_override = items
+                first_l = items[0].lower()
+                if len(items) == 1 and first_l in ("jkse", "^jkse", "ihsg", "idx_jkse", "jkse_div", "bank_consumer"):
+                    idx_mode_override = first_l if first_l in ("jkse_div", "bank_consumer") else "jkse"
+                else:
+                    idx_override = items
                 continue
             if sl == "us_equity":
                 us_override = items[0].upper()
@@ -417,7 +446,7 @@ class AgentToolExecutor:
             if resolved:
                 w_each = round(1.0 / len(resolved), 4)
                 merged[sl] = {c: w_each for c in resolved}
-        return merged, idx_override, us_override
+        return merged, idx_override, idx_mode_override, us_override, fx_override
 
     def _profile_defaults(self, args: dict[str, Any]) -> dict[str, Any]:
         prof = self.db.get_investor_profile()
@@ -457,14 +486,15 @@ class AgentToolExecutor:
         elif raw_mode in ("jkse", "jkse_div", "bank_consumer"):
             idx_mode = raw_mode
         else:
-            # Prefer user's actual held IDX stock tickers (any sector)
+            # Prefer user's actual held IDX stock tickers (any sector — monthly OR daily cache)
+            avail_idx_cols = set(self.state.ret_idr.columns) | set(self.state.daily_idr.columns)
             held_idx = []
             for h in snap.get("holdings") or []:
                 if h.get("sleeve") != "idx_equity":
                     continue
                 sym = str(h.get("symbol") or "").strip().upper()
                 cand = sym if ("." in sym or sym.startswith("^")) else f"{sym}.JK"
-                if cand in self.state.ret_idr.columns and cand not in held_idx:
+                if cand in avail_idx_cols and cand not in held_idx:
                     held_idx.append(cand)
             if held_idx:
                 idx_tickers = held_idx
@@ -476,7 +506,7 @@ class AgentToolExecutor:
                     for it in ((self.state.watchlist.get("categories") or {}).get("idx_stocks", {}).get("items") or [])
                     if it.get("key") != "idx_jkse" and it.get("symbol") != "^JKSE"
                 ]
-                wl_valid = [k for k in wl_idx if k in self.state.ret_idr.columns]
+                wl_valid = [k for k in wl_idx if k in avail_idx_cols]
                 idx_tickers = wl_valid if wl_valid else None
                 idx_mode = "watchlist" if wl_valid else "jkse"
 
@@ -575,10 +605,16 @@ class AgentToolExecutor:
             n_paths = min(5000, max(500, int(args.get("n_paths", 3000))))
             need_us = w.get("us_equity", 0.0) > 0
             sl_bk_raw = extract_sleeve_asset_breakdown(snap["holdings"], set(self.state.daily_idr.columns))
-            sl_bk, gap_idx, gap_us = self._merge_gap_assets(sl_bk_raw, args)
+            sl_bk, gap_idx, gap_idx_mode, gap_us, gap_fx = self._merge_gap_assets(sl_bk_raw, args)
+            if gap_fx and args.get("fx_sgd_weight") is None:
+                pdef["fx_weights"] = gap_fx
+                pdef["fx_sgd_weight"] = float(gap_fx.get("sgd", 0.0))
+                pdef["fx_source"] = "gap_assets"
             eff_args = {**args}
             if gap_idx and not eff_args.get("idx_tickers"):
                 eff_args["idx_tickers"] = gap_idx
+            if gap_idx_mode and not eff_args.get("idx_mode"):
+                eff_args["idx_mode"] = gap_idx_mode
             if gap_us and not eff_args.get("us_ticker"):
                 eff_args["us_ticker"] = gap_us
             idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(eff_args, snap)
@@ -690,10 +726,16 @@ class AgentToolExecutor:
                 }, charts, False
             pdef = self._profile_defaults(args)
             sl_bk_raw = extract_sleeve_asset_breakdown(snap_bt["holdings"], set(self.state.daily_idr.columns))
-            sl_bk_bt, gap_idx_bt, gap_us_bt = self._merge_gap_assets(sl_bk_raw, args)
+            sl_bk_bt, gap_idx_bt, gap_idx_mode_bt, gap_us_bt, gap_fx_bt = self._merge_gap_assets(sl_bk_raw, args)
+            if gap_fx_bt and args.get("fx_sgd_weight") is None:
+                pdef["fx_weights"] = gap_fx_bt
+                pdef["fx_sgd_weight"] = float(gap_fx_bt.get("sgd", 0.0))
+                pdef["fx_source"] = "gap_assets"
             eff_args_bt = {**args}
             if gap_idx_bt and not eff_args_bt.get("idx_tickers"):
                 eff_args_bt["idx_tickers"] = gap_idx_bt
+            if gap_idx_mode_bt and not eff_args_bt.get("idx_mode"):
+                eff_args_bt["idx_mode"] = gap_idx_mode_bt
             if gap_us_bt and not eff_args_bt.get("us_ticker"):
                 eff_args_bt["us_ticker"] = gap_us_bt
             default_start_idr = float(snap_bt["total_market_idr"]) if float(snap_bt["total_market_idr"]) > 0 else 550_000_000.0

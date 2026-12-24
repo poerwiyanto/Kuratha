@@ -646,8 +646,22 @@ def build_custom_returns_frame(
 
     if idx_tickers:
         norm_t = [t.strip().upper() if "." in t or t.startswith("^") else f"{t.strip().upper()}.JK" for t in idx_tickers if str(t).strip()]
-        valid_t = [t for t in norm_t if t in src.columns]
-        eq_ser = src[valid_t].mean(axis=1) if valid_t else src["idx_jkse"]
+        eq_parts: list[pd.Series] = []
+        for t in norm_t:
+            if t in src.columns and src[t].dropna().shape[0] >= 12:
+                eq_parts.append(src[t].reindex(src.index))
+            elif daily_idr is not None and t in daily_idr.columns:
+                sd = pd.to_numeric(daily_idr[t], errors="coerce").ffill()
+                if is_sgd_anchor and "sgdidr" in daily_idr.columns:
+                    sg_d = pd.to_numeric(daily_idr["sgdidr"], errors="coerce").ffill().replace(0.0, float("nan"))
+                    sd = sd / sg_d
+                sm = sd.resample("ME").last().pct_change().dropna()
+                if len(sm) >= 12:
+                    eq_parts.append(sm.reindex(src.index))
+        if eq_parts:
+            eq_ser = pd.concat(eq_parts, axis=1).mean(axis=1).combine_first(src["idx_jkse"])
+        else:
+            eq_ser = src["idx_jkse"]
     elif idx_mode == "jkse_div":
         eq_ser = src["idx_jkse"] + (0.03 / 12.0)
     elif idx_mode == "bank_consumer":
