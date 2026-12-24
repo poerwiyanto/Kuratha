@@ -163,10 +163,27 @@ function closeConfirm(result) {
 
 /* ---------- Safe Rich Markdown Renderer ---------- */
 function inlineMd(s) {
-  return escHtml(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
+  const placeholders = [];
+  const stash = html => {
+    const idx = placeholders.length;
+    placeholders.push(html);
+    return `\u0000MD${idx}\u0000`;
+  };
+
+  let out = escHtml(s)
+    // Stash inline code spans first so link/emphasis regexes never touch them
+    .replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`))
+    // Convert Markdown links [label](https://...) strictly allowing http/https
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const safeLabel = label
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+      return stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`);
+    })
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+
+  return out.replace(/\u0000MD(\d+)\u0000/g, (_, i) => placeholders[Number(i)] || '');
 }
 
 function renderMarkdown(md) {

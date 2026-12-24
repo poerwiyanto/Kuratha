@@ -865,6 +865,13 @@ tbody tr:last-child td { border-bottom: none; }
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+.msg-assistant a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+.msg-assistant a:hover { color: var(--primary-hover); }
 .msg-assistant pre {
   background: var(--surface-2);
   border: 1px solid var(--border);
