@@ -76,9 +76,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "properties": {
                     "weights": {
                         "type": "object",
-                        "description": "Sleeve weights summing to 1.0 (or 100%). Keys: cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity. Omit to use user's saved target weights.",
+                        "description": "Optional custom sleeve weights summing to 1.0 (or 100%). Keys: cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when portfolio is empty).",
                     },
-                    "initial_lump_sum": {"type": "number", "description": "Starting amount in selected currency (e.g. 550000000 for Rp 550M)."},
+                    "initial_lump_sum": {"type": "number", "description": "Optional starting amount override in selected currency. Omit to use the user's actual live total portfolio value."},
                     "monthly_top_up": {"type": "number", "description": "Monthly DCA top-up (0 for pure lump sum)."},
                     "horizons": {
                         "type": "array",
@@ -112,8 +112,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "weights": {"type": "object", "description": "Sleeve weights (cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity). Omit for saved targets."},
-                    "start_amount_idr": {"type": "number", "description": "Starting lump sum in IDR (default 550000000)."},
+                    "weights": {"type": "object", "description": "Optional custom sleeve weights. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when empty)."},
+                    "start_amount_idr": {"type": "number", "description": "Optional starting lump sum override in IDR. Omit to use the user's actual live total portfolio value."},
                     "monthly_top_up_idr": {"type": "number", "description": "Monthly DCA in IDR (default 0)."},
                     "fx_sgd_weight": {"type": "number"},
                     "fx_sgd_rate_pct": {"type": "number"},
@@ -134,7 +134,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "weights": {"type": "object", "description": "Sleeve weights (cash_idr, fx_reserve, gold_bars, rdpu, corp_rdpt, gov_bonds, idx_equity, us_equity)."},
+                    "weights": {"type": "object", "description": "Optional custom sleeve weights. Omit to use the user's ACTUAL live holdings weights (falls back to saved targets only when empty)."},
                     "fx_sgd_weight": {"type": "number"},
                     "rdpt_shock_2008": {"type": "number", "description": "Corp RDPT shock in 2008 (default -0.12 = -12%)."},
                     "rdpt_shock_1998": {"type": "number", "description": "Corp RDPT shock in 1998 (default -0.50 = -50%)."},
@@ -285,16 +285,28 @@ class AgentToolExecutor:
         self.state = state
         self.cache_dir = Path(cache_dir)
 
-    def _resolve_weights(self, raw_w: dict[str, Any] | None) -> dict[str, float]:
-        if not raw_w:
-            tw = self.db.get_settings()["target_weights"]
-            return {k: float(v) for k, v in tw.items() if float(v) > 0}
-        cleaned = {k: max(0.0, float(v)) for k, v in raw_w.items() if k in SLEEVE_NAMES and float(v) > 0}
-        if not cleaned:
-            tw = self.db.get_settings()["target_weights"]
-            return {k: float(v) for k, v in tw.items() if float(v) > 0}
-        s = sum(cleaned.values())
-        return {k: v / s for k, v in cleaned.items()}
+    def _resolve_weights(
+        self,
+        raw_w: dict[str, Any] | None,
+        snap: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, float], str]:
+        """Resolve (weights_dict, basis). Defaults to actual live holdings weights when available."""
+        if raw_w:
+            cleaned = {k: max(0.0, float(v)) for k, v in raw_w.items() if k in SLEEVE_NAMES and float(v) > 0}
+            if cleaned:
+                s = sum(cleaned.values())
+                return {k: v / s for k, v in cleaned.items()}, "custom"
+        if snap is not None and float(snap.get("total_market_idr") or 0.0) > 0:
+            live = {
+                s["sleeve"]: float(s["current_pct"]) / 100.0
+                for s in (snap.get("sleeves") or [])
+                if float(s.get("current_pct") or 0.0) > 0
+            }
+            if live:
+                s = sum(live.values())
+                return {k: v / s for k, v in live.items()}, "holdings"
+        tw = self.db.get_settings()["target_weights"]
+        return {k: float(v) for k, v in tw.items() if float(v) > 0}, "target"
 
     def _profile_defaults(self, args: dict[str, Any]) -> dict[str, Any]:
         prof = self.db.get_investor_profile()
@@ -424,12 +436,12 @@ class AgentToolExecutor:
             return {"as_of_date": dt_now, "assets": assets_info, "macro": macro}, charts, False
 
         if name == "run_wind_tunnel_forecast":
-            w = self._resolve_weights(args.get("weights"))
+            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap)
             pdef = self._profile_defaults(args)
             curr = "SGD" if str(args.get("currency", "IDR")).upper() == "SGD" else "IDR"
-            snap = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr)
             sgdidr_rate = float(snap["sgdidr_rate"]) or 14250.0
-            default_init = snap["total_market_idr"] if snap["total_market_idr"] > 0 else 550_000_000.0
+            default_init = float(snap["total_market_idr"]) if float(snap["total_market_idr"]) > 0 else 550_000_000.0
             default_mo = pdef["monthly_top_up_idr"]
             if curr == "SGD":
                 if "initial_lump_sum" not in args:
@@ -524,6 +536,7 @@ class AgentToolExecutor:
             # Strip large raw bin arrays from LLM text context to keep token usage lean
             llm_res = {k: v for k, v in res.items() if k not in ("histogram", "fan_chart")}
             llm_res["assumptions_used"] = {
+                "weights_basis": w_basis,
                 "weights_pct": {k: round(v * 100.0, 1) for k, v in w.items()},
                 "initial_lump_sum": init_amt,
                 "monthly_top_up": mo_top,
@@ -540,10 +553,11 @@ class AgentToolExecutor:
             return llm_res, charts, False
 
         if name == "run_historical_backtest":
-            w = self._resolve_weights(args.get("weights"))
-            pdef = self._profile_defaults(args)
             snap_bt = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap_bt)
+            pdef = self._profile_defaults(args)
             sl_bk_bt = extract_sleeve_asset_breakdown(snap_bt["holdings"], set(self.state.daily_idr.columns))
+            default_start_idr = float(snap_bt["total_market_idr"]) if float(snap_bt["total_market_idr"]) > 0 else 550_000_000.0
             need_us = w.get("us_equity", 0.0) > 0
             idx_mode, idx_tickers, auto_us = self._resolve_equity_proxies(args, snap_bt)
             us_ticker = auto_us if need_us else None
@@ -565,16 +579,18 @@ class AgentToolExecutor:
             )
             res = run_historical_backtest(
                 df_id, df_sg, w,
-                start_amount_idr=float(args.get("start_amount_idr", 550_000_000.0)),
+                start_amount_idr=float(args.get("start_amount_idr", default_start_idr)),
                 monthly_top_up_idr=float(args.get("monthly_top_up_idr", pdef["monthly_top_up_idr"])),
             )
+            res["weights_basis"] = w_basis
             if res.get("chart"):
                 charts.append({"type": "backtest", "title": "Historical Growth & Drawdown (2010–2026, IDR)", "currency": "IDR", "data": res["chart"]})
             llm_res = {k: v for k, v in res.items() if k != "chart"}
             return llm_res, charts, False
 
         if name == "run_severe_crisis_stress":
-            w = self._resolve_weights(args.get("weights"))
+            snap_sc = compute_portfolio_snapshot(self.db, self.state.policy, self.state.daily_idr, watchlist=self.state.watchlist)
+            w, w_basis = self._resolve_weights(args.get("weights"), snap_sc)
             pdef = self._profile_defaults(args)
             if self.state.crisis_df is None or self.state.crisis_df.empty:
                 return {"error": "crisis_1997_2009.csv is not available in cache."}, charts, False
@@ -585,6 +601,7 @@ class AgentToolExecutor:
                 rdpt_shock_2008=float(args.get("rdpt_shock_2008", -0.12)),
                 rdpt_shock_1998=float(args.get("rdpt_shock_1998", -0.50)),
             )
+            res["assumptions"]["weights_basis"] = w_basis
             return res, charts, False
 
         if name == "analyze_correlations_and_tail_risk":

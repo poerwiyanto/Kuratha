@@ -84,17 +84,17 @@ const QUICK_PROMPTS = [
   {
     title: 'Forecast 1Y–10Y',
     desc: 'Realistic haircut projection with your bank FX rates',
-    prompt: 'Forecast my target portfolio for 1Y, 3Y, 5Y, and 10Y with realistic haircuts using my saved bank FX rates and current portfolio value.'
+    prompt: 'Forecast my actual current portfolio for 1Y, 3Y, 5Y, and 10Y with realistic haircuts using my saved bank FX rates and live holdings value.'
   },
   {
     title: '1998 & 2008 Stress Test',
     desc: 'Asian & Global crisis impact in IDR, Real CPI & SGD',
-    prompt: 'Stress-test my target portfolio through the 1998 Asian Financial Crisis and 2008 Global Financial Crisis in IDR, Real CPI-adjusted IDR, and SGD.'
+    prompt: 'Stress-test my actual current portfolio through the 1998 Asian Financial Crisis and 2008 Global Financial Crisis in IDR, Real CPI-adjusted IDR, and SGD.'
   },
   {
     title: 'Backtest 2010–2026',
     desc: 'Year-by-year returns, Max DD & underwater duration',
-    prompt: 'Backtest my target portfolio from 2010 to 2026 year-by-year in IDR and SGD, including Max Monthly DD and Average DD.'
+    prompt: 'Backtest my actual current portfolio from 2010 to 2026 year-by-year in IDR and SGD, including Max Monthly DD and Average DD.'
   },
   {
     title: 'Rebalance Plan',

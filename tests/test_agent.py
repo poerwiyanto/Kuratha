@@ -60,13 +60,18 @@ class TestCopilotAgent(unittest.TestCase):
             self.assertIn("5Y", r_wt["horizons"])
             self.assertGreaterEqual(len(ch_wt), 2)
 
-            r_bt, ch_bt, _ = ex.execute("run_historical_backtest", {"start_amount_idr": 550_000_000})
+            r_bt, ch_bt, _ = ex.execute("run_historical_backtest", {})
             self.assertIn("idr", r_bt)
+            self.assertEqual(r_bt["weights_basis"], "holdings")
+            self.assertEqual(r_bt["idr"]["total_cash_contributed"], 55_000_000.0)
+            self.assertEqual(r_bt["weights_used"], {"us_equity": 100.0})
             self.assertEqual(len(ch_bt), 1)
 
             r_cr, _, _ = ex.execute("run_severe_crisis_stress", {})
             self.assertIn("afc_1998_buy_and_hold", r_cr)
             self.assertIn("gfc_2008_crash_only", r_cr)
+            self.assertEqual(r_cr["assumptions"]["weights_basis"], "holdings")
+            self.assertEqual(r_cr["weights_used"]["us_equity"], 100.0)
 
             r_co, ch_co, _ = ex.execute("analyze_correlations_and_tail_risk", {})
             self.assertIn("corr_idr", r_co)
