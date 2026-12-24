@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-20",
+  "generated_at": "2026-12-23",
   "daily_range": {
     "start": "2010-01-04",
-    "end": "2026-12-18",
-    "rows": 4425
+    "end": "2026-12-23",
+    "rows": 4428
   },
   "monthly_returns_range": {
     "start": "2010-02-28",
@@ -36,9 +36,9 @@
   ],
   "fx_audit": {
     "source": "frankfurter.dev",
-    "rows": 4367,
+    "rows": 4369,
     "start": "2009-12-01",
-    "end": "2026-12-18",
+    "end": "2026-12-22",
     "usdidr_jumps_gt_10pct": 0,
     "sgdidr_jumps_gt_10pct": 0
   },
@@ -78,9 +78,9 @@
       "source": "bareksa.com_direct",
       "pname": "Batavia Dana Kas Maxima",
       "ptype": "1",
-      "rows": 4425,
+      "rows": 4428,
       "start": "2010-01-04",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     },
     "rdpu_rd1766": {
@@ -88,9 +88,9 @@
       "source": "bareksa.com_direct",
       "pname": "TRIM Kas 2 Kelas A",
       "ptype": "1",
-      "rows": 4425,
+      "rows": 4428,
       "start": "2010-01-04",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     },
     "rdpt_corp_rd1763": {
@@ -98,9 +98,9 @@
       "source": "bareksa.com_direct",
       "pname": "TRIM Dana Tetap 2 Kelas A",
       "ptype": "2",
-      "rows": 4425,
+      "rows": 4428,
       "start": "2010-01-04",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     },
     "rdpt_stabil_rd556": {
@@ -108,17 +108,17 @@
       "source": "bareksa.com_direct",
       "pname": "Danamas Stabil",
       "ptype": "2",
-      "rows": 4425,
+      "rows": 4428,
       "start": "2010-01-04",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     },
     "rdpt_sbn_rd13": {
       "symbol": "RD13",
       "source": "github:bibit/nav/RD13.csv",
-      "rows": 4583,
+      "rows": 4585,
       "start": "2007-12-18",
-      "end": "2026-12-18",
+      "end": "2026-12-22",
       "nulls_dropped": 0
     },
     "fund_2106": {
@@ -126,9 +126,9 @@
       "source": "bareksa.com_direct",
       "pname": "Capital Money Market Fund",
       "ptype": "1",
-      "rows": 2865,
+      "rows": 2868,
       "start": "2015-12-28",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     },
     "fund_2240": {
@@ -136,9 +136,9 @@
       "source": "bareksa.com_direct",
       "pname": "STAR Stable Income Fund Kelas Utama",
       "ptype": "2",
-      "rows": 2761,
+      "rows": 2764,
       "start": "2016-05-20",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "nulls_dropped": 0
     }
   },
@@ -158,119 +158,119 @@
   "yfinance_audits": {
     "GC=F": {
       "ticker": "GC=F",
-      "rows": 4289,
+      "rows": 4292,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 0,
       "splits_count": 0,
       "extreme_moves_gt_25pct": [],
-      "last_close": 3677.8999,
-      "last_adj_close": 3677.8999
+      "last_close": 3623.0,
+      "last_adj_close": 3623.0
     },
     "SHV": {
       "ticker": "SHV",
-      "rows": 4289,
+      "rows": 4290,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-21",
       "dividends_count": 153,
       "splits_count": 0,
       "extreme_moves_gt_25pct": [],
-      "last_close": 109.87,
-      "last_adj_close": 109.87
+      "last_close": 109.88,
+      "last_adj_close": 109.88
     },
     "A35.SI": {
       "ticker": "A35.SI",
-      "rows": 4278,
+      "rows": 4280,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 20,
       "splits_count": 0,
       "extreme_moves_gt_25pct": [],
-      "last_close": 1.126,
-      "last_adj_close": 1.126
+      "last_close": 1.123,
+      "last_adj_close": 1.123
     },
     "^JKSE": {
       "ticker": "^JKSE",
-      "rows": 4137,
+      "rows": 4139,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 0,
       "splits_count": 0,
       "extreme_moves_gt_25pct": [],
-      "last_close": 5191.499,
-      "last_adj_close": 5191.499
+      "last_close": 5189.2051,
+      "last_adj_close": 5189.2051
     },
     "BBCA.JK": {
       "ticker": "BBCA.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 36,
       "splits_count": 1,
       "extreme_moves_gt_25pct": [],
-      "last_close": 5975.0,
-      "last_adj_close": 5975.0
+      "last_close": 5950.0,
+      "last_adj_close": 5950.0
     },
     "BMRI.JK": {
       "ticker": "BMRI.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 21,
       "splits_count": 2,
       "extreme_moves_gt_25pct": [],
-      "last_close": 3890.0,
-      "last_adj_close": 3890.0
+      "last_close": 3950.0,
+      "last_adj_close": 3950.0
     },
     "BBRI.JK": {
       "ticker": "BBRI.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 23,
       "splits_count": 2,
       "extreme_moves_gt_25pct": [],
-      "last_close": 3040.0,
-      "last_adj_close": 3040.0
+      "last_close": 2990.0,
+      "last_adj_close": 2990.0
     },
     "KLBF.JK": {
       "ticker": "KLBF.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 18,
       "splits_count": 1,
       "extreme_moves_gt_25pct": [],
-      "last_close": 785.0,
-      "last_adj_close": 785.0
+      "last_close": 775.0,
+      "last_adj_close": 775.0
     },
     "AMRT.JK": {
       "ticker": "AMRT.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 20,
       "splits_count": 1,
       "extreme_moves_gt_25pct": [],
-      "last_close": 1000.0,
-      "last_adj_close": 1000.0
+      "last_close": 1085.0,
+      "last_adj_close": 1085.0
     },
     "ICBP.JK": {
       "ticker": "ICBP.JK",
-      "rows": 4188,
+      "rows": 4191,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 17,
       "splits_count": 1,
       "extreme_moves_gt_25pct": [],
-      "last_close": 6750.0,
-      "last_adj_close": 6750.0
+      "last_close": 6925.0,
+      "last_adj_close": 6925.0
     },
     "MYOR.JK": {
       "ticker": "MYOR.JK",
-      "rows": 4189,
+      "rows": 4192,
       "start": "2009-12-01",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 17,
       "splits_count": 2,
       "extreme_moves_gt_25pct": [],
@@ -279,14 +279,14 @@
     },
     "SIDO.JK": {
       "ticker": "SIDO.JK",
-      "rows": 3187,
+      "rows": 3190,
       "start": "2013-12-18",
-      "end": "2026-12-18",
+      "end": "2026-12-23",
       "dividends_count": 22,
       "splits_count": 2,
       "extreme_moves_gt_25pct": [],
-      "last_close": 330.0,
-      "last_adj_close": 330.0
+      "last_close": 340.0,
+      "last_adj_close": 340.0
     }
   },
   "macro_audit": {
@@ -298,6 +298,48 @@
       "DGS10": "2026-12-31",
       "DTB3": "2026-12-31",
       "DTWEXBGS": "2026-12-31"
+    }
+  },
+  "watchlist_custom_audits": {
+    "fund_2105": {
+      "symbol": "2105",
+      "source": "bareksa.com_direct+github_seed",
+      "pname": "Capital Fixed Income Fund",
+      "ptype": "2",
+      "rows": 2655,
+      "start": "2015-12-28",
+      "end": "2026-12-23",
+      "nulls_dropped": 0
+    },
+    "fund_1086": {
+      "symbol": "1086",
+      "source": "bareksa.com_direct+github_seed",
+      "pname": "Mega Dana Kas",
+      "ptype": "1",
+      "rows": 4923,
+      "start": "2006-09-11",
+      "end": "2026-12-23",
+      "nulls_dropped": 0
+    },
+    "fund_1742": {
+      "symbol": "1742",
+      "source": "bareksa.com_direct+github_seed",
+      "pname": "Sucorinvest Money Market Fund",
+      "ptype": "1",
+      "rows": 2946,
+      "start": "2014-10-20",
+      "end": "2026-12-23",
+      "nulls_dropped": 0
+    },
+    "fund_3397": {
+      "symbol": "3397",
+      "source": "bareksa.com_direct+github_seed",
+      "pname": "Sucorinvest Sharia Money Market Fund",
+      "ptype": "1",
+      "rows": 1990,
+      "start": "2018-10-01",
+      "end": "2026-12-23",
+      "nulls_dropped": 0
     }
   }
 }

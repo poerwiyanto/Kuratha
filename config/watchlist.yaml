@@ -103,20 +103,6 @@ categories:
     icon: 💵
     source: Bareksa/Bibit Public NAV (Free)
     items:
-    - key: rdpu_rd205
-      symbol: RD205
-      name: Batavia Dana Kas Maxima (RD205)
-      sub: Money Market Mutual Fund (RDPU)
-      color: '#3b82f6'
-      unit: NAV
-      locked: true
-    - key: rdpu_rd1766
-      symbol: RD1766
-      name: TRIM Kas 2 (RD1766)
-      sub: Money Market Mutual Fund (RDPU)
-      color: '#60a5fa'
-      unit: NAV
-      locked: false
     - key: fund_2106
       symbol: '2106'
       name: Capital Money Market Fund (2106)
@@ -124,25 +110,32 @@ categories:
       color: '#3b82f6'
       unit: NAV
       locked: false
+    - key: fund_1086
+      symbol: '1086'
+      name: Mega Dana Kas (1086)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#0ea5e9'
+      unit: NAV
+      locked: false
+    - key: fund_1742
+      symbol: '1742'
+      name: Sucorinvest Money Market Fund (1742)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#14b8a6'
+      unit: NAV
+      locked: false
+    - key: fund_3397
+      symbol: '3397'
+      name: Sucorinvest Sharia Money Market Fund (3397)
+      sub: Money Market Mutual Fund (RDPU)
+      color: '#10b981'
+      unit: NAV
+      locked: false
   corp_rdpt:
     label: RDPT (Fixed Income)
     icon: 📄
     source: Bareksa/Bibit Public NAV (Free)
     items:
-    - key: rdpt_corp_rd1763
-      symbol: RD1763
-      name: TRIM Dana Tetap 2 (RD1763)
-      sub: Fixed Income Mutual Fund (RDPT)
-      color: '#6366f1'
-      unit: NAV
-      locked: true
-    - key: rdpt_stabil_rd556
-      symbol: RD556
-      name: Danamas Stabil (RD556)
-      sub: Fixed Income Mutual Fund (RDPT)
-      color: '#8b5cf6'
-      unit: NAV
-      locked: false
     - key: fund_2240
       symbol: '2240'
       name: STAR Stable Income Fund Kelas Utama (2240)
@@ -150,11 +143,11 @@ categories:
       color: '#6366f1'
       unit: NAV
       locked: false
-    - key: rdpt_sbn_rd13
-      symbol: RD13
-      name: ABF Indonesia Bond Index Fund (RD13)
-      sub: Government Bond / SBN Index Fund (RDPT)
-      color: '#ec4899'
+    - key: fund_2105
+      symbol: '2105'
+      name: Capital Fixed Income Fund (2105)
+      sub: Fixed Income Mutual Fund (RDPT)
+      color: '#8b5cf6'
       unit: NAV
       locked: false
   us_etfs:
