@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=37" />
+  <link rel="stylesheet" href="/static/app.css?v=38" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -698,8 +698,23 @@
     <p id="infoPopBody"></p>
   </div>
 
+  <!-- Full-Screen Per-Open PIN Lock Overlay -->
+  <div class="pin-lock-overlay" id="pinLockOverlay" role="dialog" aria-modal="true" aria-labelledby="pinLockTitle" style="display:none;">
+    <div class="pin-lock-card">
+      <img src="/static/icons/icon-192.png?v=3" alt="Kuratha" class="pin-lock-logo" width="52" height="52" />
+      <h2 id="pinLockTitle">Enter Security PIN</h2>
+      <p class="pin-lock-sub">Unlock Kuratha to view your portfolio</p>
+      <div class="pin-lock-err" id="pinLockErr" role="alert"></div>
+      <form id="pinLockForm" novalidate>
+        <input type="password" id="pinLockInput" class="pin-lock-input" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="one-time-code" placeholder="••••••" required />
+        <button type="submit" class="btn btn-primary" id="pinLockSubmitBtn" style="width:100%;padding:12px 16px;font-size:15px;">Unlock</button>
+      </form>
+      <button type="button" class="btn btn-ghost btn-sm" id="pinLockLogoutBtn" style="margin-top:12px;width:100%;">Sign out / Switch account</button>
+    </div>
+  </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=37"></script>
-  <script src="/static/app.js?v=37"></script>
+  <script src="/static/charts.js?v=38"></script>
+  <script src="/static/app.js?v=38"></script>
 </body>
 </html>

@@ -1531,6 +1531,64 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 }
 .attrib-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
 
+/* ---------- Full-Screen Per-Open PIN Lock Overlay ---------- */
+.pin-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(8, 13, 24, 0.94);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+}
+.pin-lock-card {
+  width: min(360px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  padding: 28px 24px 22px;
+  text-align: center;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+}
+.pin-lock-logo {
+  border-radius: 14px;
+  margin: 0 auto 12px;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.3);
+}
+.pin-lock-card h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.pin-lock-sub {
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+.pin-lock-err {
+  display: none;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--red);
+}
+.pin-lock-input {
+  text-align: center;
+  font-size: 24px;
+  letter-spacing: 0.4em;
+  font-weight: 750;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Responsive Desktop Enhancements (>= 900px) ---------- */
 @media (min-width: 900px) {
   .desktop-nav { display: inline-flex; }

@@ -69,10 +69,12 @@ def _verify_password(password: str, expected_plain: str, expected_scrypt_hash: s
 
 
 class AuthManager:
-    """Single-user 2-layer (Password + optional PIN) HMAC-signed HttpOnly session auth with IP rate-limiting."""
+    """Single-user 2-layer (Password + per-open PIN) HMAC-signed HttpOnly session auth with IP rate-limiting."""
 
     COOKIE_NAME = "aw_session"
     PIN_CHALLENGE_COOKIE = "aw_pin_challenge"
+    PIN_FRESH_COOKIE = "aw_pin_fresh"
+    PIN_HEADER = "x-pin-token"
 
     def __init__(self, auth_enabled: bool | None = None) -> None:
         env_auth = os.getenv("AUTH_ENABLED", "true").strip().lower() not in ("0", "false", "no")
@@ -163,6 +165,38 @@ class AuthManager:
             return None
         return user
 
+    def create_pin_token(self, username: str, ttl_seconds: int = 43200) -> str:
+        """Create a memory-only per-open PIN unlock token (sent via X-Pin-Token header)."""
+        exp = int(time.time()) + ttl_seconds
+        payload = f"pinok:{username}:{exp}".encode("utf-8")
+        sig = hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
+        return f"pinok:{username}:{exp}:{sig}"
+
+    def verify_pin_token(self, token: str | None) -> str | None:
+        if not token or not token.startswith("pinok:"):
+            return None
+        parts = token.split(":", 3)
+        if len(parts) != 4:
+            return None
+        _, user, exp_s, sig = parts
+        try:
+            exp = int(exp_s)
+        except ValueError:
+            return None
+        if exp < int(time.time()):
+            return None
+        expected = hmac.new(self.secret, f"pinok:{user}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        if not hmac.compare_digest(user.encode("utf-8"), self.username.encode("utf-8")):
+            return None
+        return user
+
+    def is_pin_unlocked(self, request: Request, db: PortfolioDB | None = None) -> bool:
+        if not self.enabled or not self.has_pin(db):
+            return True
+        return self.verify_pin_token(request.headers.get(self.PIN_HEADER)) is not None
+
     def create_token(self, username: str, ttl_seconds: int = 86400 * 14) -> str:
         exp = int(time.time()) + ttl_seconds
         payload = f"{username}:{exp}".encode("utf-8")
@@ -188,6 +222,38 @@ class AuthManager:
         if not hmac.compare_digest(user.encode("utf-8"), self.username.encode("utf-8")):
             return None
         return user
+
+    def create_pin_token(self, username: str, ttl_seconds: int = 43200) -> str:
+        """Create a memory-only per-open PIN unlock token (sent via X-Pin-Token header)."""
+        exp = int(time.time()) + ttl_seconds
+        payload = f"pinok:{username}:{exp}".encode("utf-8")
+        sig = hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
+        return f"pinok:{username}:{exp}:{sig}"
+
+    def verify_pin_token(self, token: str | None) -> str | None:
+        if not token or not token.startswith("pinok:"):
+            return None
+        parts = token.split(":", 3)
+        if len(parts) != 4:
+            return None
+        _, user, exp_s, sig = parts
+        try:
+            exp = int(exp_s)
+        except ValueError:
+            return None
+        if exp < int(time.time()):
+            return None
+        expected = hmac.new(self.secret, f"pinok:{user}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        if not hmac.compare_digest(user.encode("utf-8"), self.username.encode("utf-8")):
+            return None
+        return user
+
+    def is_pin_unlocked(self, request: Request, db: PortfolioDB | None = None) -> bool:
+        if not self.enabled or not self.has_pin(db):
+            return True
+        return self.verify_pin_token(request.headers.get(self.PIN_HEADER)) is not None
 
     def is_authenticated(self, request: Request) -> bool:
         if not self.enabled:
@@ -256,3 +322,5 @@ def require_auth(request: Request) -> None:
     ctx = get_ctx(request)
     if not ctx.auth.is_authenticated(request):
         raise HTTPException(status_code=401, detail="Authentication required.")
+    if not ctx.auth.is_pin_unlocked(request, ctx.db):
+        raise HTTPException(status_code=401, detail="PIN verification required.")

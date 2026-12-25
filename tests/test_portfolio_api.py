@@ -367,21 +367,37 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     pin_set = client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "new_pin": "482910"})
                     self.assertEqual(pin_set.status_code, 200)
                     self.assertTrue(pin_set.json()["enabled"])
-                    self.assertEqual(client.get("/api/v1/export").json()["settings"]["security_config"]["pin_hash"], "")
+                    pin_tok0 = pin_set.json()["pin_token"]
+                    self.assertTrue(pin_tok0.startswith("pinok:"))
+                    self.assertEqual(client.get("/api/v1/export", headers={"X-Pin-Token": pin_tok0}).json()["settings"]["security_config"]["pin_hash"], "")
                     # Logout -> Password step alone must NOT grant access to /api/v1/portfolio
                     self.assertEqual(client.post("/api/v1/auth/logout").status_code, 200)
                     step1 = client.post("/api/v1/auth/login", json={"username": "testadmin", "password": "TestPass123!"})
                     self.assertEqual(step1.status_code, 200)
                     self.assertTrue(step1.json()["pin_required"])
                     self.assertEqual(client.get("/api/v1/portfolio").status_code, 401)
-                    # Wrong PIN rejected, right PIN grants full session
+                    # Wrong PIN rejected, right PIN grants session + one-time fresh handoff
                     self.assertEqual(client.post("/api/v1/auth/verify-pin", json={"pin": "000000"}).status_code, 401)
                     self.assertEqual(client.get("/api/v1/portfolio").status_code, 401)
                     step2 = client.post("/api/v1/auth/verify-pin", json={"pin": "482910"})
                     self.assertEqual(step2.status_code, 200)
-                    self.assertEqual(client.get("/api/v1/portfolio").status_code, 200)
+                    # First /api/v1/auth/session right after login consumes one-time fresh handoff
+                    sess1 = client.get("/api/v1/auth/session").json()
+                    self.assertTrue(sess1["pin_unlocked"])
+                    self.assertTrue(sess1["pin_token"].startswith("pinok:"))
+                    # Next page/PWA open (/api/v1/auth/session) requires PIN again, and API without X-Pin-Token returns 401!
+                    sess2 = client.get("/api/v1/auth/session").json()
+                    self.assertTrue(sess2["pin_enabled"])
+                    self.assertFalse(sess2["pin_unlocked"])
+                    self.assertEqual(client.get("/api/v1/portfolio").status_code, 401)
+                    # Unlock via /api/v1/auth/unlock-pin grants X-Pin-Token -> 200 OK
+                    self.assertEqual(client.post("/api/v1/auth/unlock-pin", json={"pin": "999999"}).status_code, 401)
+                    unl = client.post("/api/v1/auth/unlock-pin", json={"pin": "482910"})
+                    self.assertEqual(unl.status_code, 200)
+                    pin_tok = unl.json()["pin_token"]
+                    self.assertEqual(client.get("/api/v1/portfolio", headers={"X-Pin-Token": pin_tok}).status_code, 200)
                     # Clear PIN reverts to password-only login
-                    pin_clr = client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "clear_pin": True})
+                    pin_clr = client.put("/api/v1/auth/pin", headers={"X-Pin-Token": pin_tok}, json={"current_password": "TestPass123!", "clear_pin": True})
                     self.assertEqual(pin_clr.status_code, 200)
                     self.assertFalse(pin_clr.json()["enabled"])
             finally:

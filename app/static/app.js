@@ -54,6 +54,9 @@ let DAILY_RANGE = '1Y';
 let DAILY_CHART_DATA = null;
 let IS_SENDING = false;
 let DEFERRED_INSTALL_PROMPT = null;
+let PIN_TOKEN = '';
+let PIN_ENABLED = false;
+let _HIDDEN_AT = 0;
 
 const PLACEHOLDERS = {
   forex: 'e.g. EUR, AUD, JPY (ECB free)',
@@ -116,12 +119,34 @@ function escHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function showPinLockOverlay() {
+  const ov = document.getElementById('pinLockOverlay');
+  const inp = document.getElementById('pinLockInput');
+  const err = document.getElementById('pinLockErr');
+  if (!ov) return;
+  err.style.display = 'none';
+  inp.value = '';
+  ov.style.display = 'flex';
+  setTimeout(() => inp.focus(), 40);
+}
+
+function hidePinLockOverlay() {
+  const ov = document.getElementById('pinLockOverlay');
+  if (ov) ov.style.display = 'none';
+}
+
 async function api(url, opts = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    ...opts
-  });
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (PIN_TOKEN) headers['X-Pin-Token'] = PIN_TOKEN;
+  const res = await fetch(url, { ...opts, headers });
   if (res.status === 401) {
+    const err = await res.json().catch(() => ({ detail: 'Unauthorized' }));
+    if (String(err.detail || '').toLowerCase().includes('pin')) {
+      PIN_TOKEN = '';
+      PIN_ENABLED = true;
+      showPinLockOverlay();
+      throw new Error(err.detail || 'PIN verification required.');
+    }
     window.location.href = '/login';
     throw new Error('Unauthorized');
   }
@@ -1271,12 +1296,24 @@ async function sendChatMessage(text) {
 
   const streamCtx = { liveDiv, liveTools, liveStatus, statusText, liveBody, streamedCharts: [], thinkingBox: null, thinkingChunks: [] };
   try {
+    const chatHeaders = { 'Content-Type': 'application/json' };
+    if (PIN_TOKEN) chatHeaders['X-Pin-Token'] = PIN_TOKEN;
     const res = await fetch('/api/v1/agent/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: chatHeaders,
       body: JSON.stringify({ session_id: ACTIVE_SESSION_ID, message: msg })
     });
-    if (res.status === 401) { window.location.href = '/login'; return; }
+    if (res.status === 401) {
+      const err = await res.json().catch(() => ({ detail: '' }));
+      if (String(err.detail || '').toLowerCase().includes('pin')) {
+        PIN_TOKEN = '';
+        PIN_ENABLED = true;
+        showPinLockOverlay();
+        return;
+      }
+      window.location.href = '/login';
+      return;
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(err.detail || 'Chat request failed');
@@ -2226,14 +2263,77 @@ function wireEvents() {
       if (p1 !== p2) { showToast('PIN confirmation does not match', 'err'); return; }
     }
     try {
-      await api('/api/v1/auth/pin', {
+      const res = await api('/api/v1/auth/pin', {
         method: 'PUT',
         body: JSON.stringify({ current_password: curPw, new_pin: clearPin ? null : p1, clear_pin: clearPin })
       });
+      PIN_ENABLED = !!res.enabled;
+      PIN_TOKEN = res.pin_token || (PIN_ENABLED ? PIN_TOKEN : '');
       document.getElementById('pinSecurityModal').classList.remove('open');
       showToast(clearPin ? 'Security PIN disabled' : '2-layer Security PIN saved');
     } catch (err) {
       showToast(err.message, 'err');
+    }
+  });
+
+  // Full-Screen Per-Open PIN Lock Overlay events
+  const pinLockInput = document.getElementById('pinLockInput');
+  pinLockInput.addEventListener('input', () => {
+    pinLockInput.value = pinLockInput.value.replace(/\D/g, '').slice(0, 8);
+  });
+  document.getElementById('pinLockForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const errEl = document.getElementById('pinLockErr');
+    const btn = document.getElementById('pinLockSubmitBtn');
+    const pin = pinLockInput.value.trim();
+    errEl.style.display = 'none';
+    if (pin.length < 4) {
+      errEl.textContent = 'Enter your 4–8 digit security PIN.';
+      errEl.style.display = 'block';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Verifying...';
+    try {
+      const res = await fetch('/api/v1/auth/unlock-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+      if (res.ok) {
+        const d = await res.json();
+        PIN_TOKEN = d.pin_token || '';
+        PIN_ENABLED = true;
+        hidePinLockOverlay();
+        if (!PORTFOLIO_DATA) {
+          await initAll();
+        }
+        return;
+      }
+      const d = await res.json().catch(() => ({ detail: 'Invalid security PIN.' }));
+      errEl.textContent = d.detail || 'Invalid security PIN.';
+      errEl.style.display = 'block';
+      pinLockInput.select();
+    } catch {
+      errEl.textContent = 'Network error. Please try again.';
+      errEl.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Unlock';
+    }
+  });
+  document.getElementById('pinLockLogoutBtn').addEventListener('click', async () => {
+    await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
+    window.location.href = '/login';
+  });
+
+  // Auto-lock PWA/tab when returning from background after > 30s
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      _HIDDEN_AT = Date.now();
+    } else if (PIN_ENABLED && _HIDDEN_AT > 0 && (Date.now() - _HIDDEN_AT) > 30000) {
+      PIN_TOKEN = '';
+      showPinLockOverlay();
     }
   });
 
@@ -2312,7 +2412,26 @@ const startTab = new URLSearchParams(window.location.search).get('tab');
 if (startTab && ['chat', 'ledger', 'prices'].includes(startTab)) {
   switchNav(startTab);
 }
-initAll().catch(err => {
-  console.error(err);
-  showToast('Failed to load workspace data', 'err');
-});
+
+async function bootApp() {
+  try {
+    const res = await fetch('/api/v1/auth/session');
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    const sess = await res.json();
+    PIN_ENABLED = !!sess.pin_enabled;
+    if (sess.pin_enabled && !sess.pin_unlocked) {
+      PIN_TOKEN = '';
+      showPinLockOverlay();
+      return;
+    }
+    PIN_TOKEN = sess.pin_token || '';
+    await initAll();
+  } catch (err) {
+    console.error(err);
+    showToast('Failed to load workspace data', 'err');
+  }
+}
+bootApp();
