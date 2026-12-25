@@ -50,6 +50,13 @@ def _load_session_secret() -> bytes:
     return gen.encode("utf-8")
 
 
+def hash_secret_scrypt(raw: str) -> str:
+    """Hash a password or PIN with a random 16-byte salt using scrypt."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(raw.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
 def _verify_password(password: str, expected_plain: str, expected_scrypt_hash: str) -> bool:
     if expected_scrypt_hash:
         parts = expected_scrypt_hash.split("$")
@@ -62,9 +69,10 @@ def _verify_password(password: str, expected_plain: str, expected_scrypt_hash: s
 
 
 class AuthManager:
-    """Single-user HMAC-signed HttpOnly session cookie with IP rate-limiting."""
+    """Single-user 2-layer (Password + optional PIN) HMAC-signed HttpOnly session auth with IP rate-limiting."""
 
     COOKIE_NAME = "aw_session"
+    PIN_CHALLENGE_COOKIE = "aw_pin_challenge"
 
     def __init__(self, auth_enabled: bool | None = None) -> None:
         env_auth = os.getenv("AUTH_ENABLED", "true").strip().lower() not in ("0", "false", "no")
@@ -72,6 +80,8 @@ class AuthManager:
         self.username = os.getenv("APP_USERNAME", "admin").strip()
         self.password_plain = os.getenv("APP_PASSWORD", "changeme")
         self.password_hash = os.getenv("APP_PASSWORD_HASH", "").strip()
+        self.env_pin_plain = os.getenv("APP_PIN", "").strip()
+        self.env_pin_hash = os.getenv("APP_PIN_HASH", "").strip()
         self.secret = _load_session_secret()
         self._failures: dict[str, list[float]] = defaultdict(list)
 
@@ -100,6 +110,58 @@ class AuthManager:
         if not hmac.compare_digest(username.strip().encode("utf-8"), self.username.encode("utf-8")):
             return False
         return _verify_password(password, self.password_plain, self.password_hash)
+
+    def has_pin(self, db: PortfolioDB | None = None) -> bool:
+        if db is not None and str(db.get_security_config().get("pin_hash") or "").strip():
+            return True
+        return bool(self.env_pin_hash or self.env_pin_plain)
+
+    def pin_source(self, db: PortfolioDB | None = None) -> str:
+        if db is not None and str(db.get_security_config().get("pin_hash") or "").strip():
+            return "app_settings"
+        if self.env_pin_hash or self.env_pin_plain:
+            return "env"
+        return "none"
+
+    def verify_pin(self, pin: str, db: PortfolioDB | None = None) -> bool:
+        clean = str(pin or "").strip()
+        if not clean:
+            return False
+        if db is not None:
+            db_hash = str(db.get_security_config().get("pin_hash") or "").strip()
+            if db_hash:
+                return _verify_password(clean, "", db_hash)
+        if self.env_pin_hash:
+            return _verify_password(clean, "", self.env_pin_hash)
+        if self.env_pin_plain:
+            return hmac.compare_digest(clean.encode("utf-8"), self.env_pin_plain.encode("utf-8"))
+        return False
+
+    def create_pin_challenge(self, username: str, ttl_seconds: int = 300) -> str:
+        exp = int(time.time()) + ttl_seconds
+        payload = f"pin:{username}:{exp}".encode("utf-8")
+        sig = hmac.new(self.secret, payload, hashlib.sha256).hexdigest()
+        return f"pin:{username}:{exp}:{sig}"
+
+    def verify_pin_challenge(self, token: str | None) -> str | None:
+        if not token or not token.startswith("pin:"):
+            return None
+        parts = token.split(":", 3)
+        if len(parts) != 4:
+            return None
+        _, user, exp_s, sig = parts
+        try:
+            exp = int(exp_s)
+        except ValueError:
+            return None
+        if exp < int(time.time()):
+            return None
+        expected = hmac.new(self.secret, f"pin:{user}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        if not hmac.compare_digest(user.encode("utf-8"), self.username.encode("utf-8")):
+            return None
+        return user
 
     def create_token(self, username: str, ttl_seconds: int = 86400 * 14) -> str:
         exp = int(time.time()) + ttl_seconds

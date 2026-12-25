@@ -355,6 +355,35 @@ class TestPortfolioAndPricesAPI(unittest.TestCase):
                     st = client.get("/api/v1/agent/status")
                     self.assertEqual(st.status_code, 200)
                     self.assertTrue(st.json()["crisis_cache_ready"])
+
+                    # 2-Layer Auth (Password + Security PIN)
+                    self.assertFalse(client.get("/api/v1/auth/pin/status").json()["enabled"])
+                    # Wrong current password rejected
+                    self.assertEqual(client.put("/api/v1/auth/pin", json={"current_password": "wrong", "new_pin": "123456"}).status_code, 401)
+                    # Non-numeric / short PIN rejected
+                    self.assertEqual(client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "new_pin": "12ab"}).status_code, 400)
+                    self.assertEqual(client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "new_pin": "123"}).status_code, 400)
+                    # Valid 6-digit PIN saved as salted scrypt hash and stripped from JSON export
+                    pin_set = client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "new_pin": "482910"})
+                    self.assertEqual(pin_set.status_code, 200)
+                    self.assertTrue(pin_set.json()["enabled"])
+                    self.assertEqual(client.get("/api/v1/export").json()["settings"]["security_config"]["pin_hash"], "")
+                    # Logout -> Password step alone must NOT grant access to /api/v1/portfolio
+                    self.assertEqual(client.post("/api/v1/auth/logout").status_code, 200)
+                    step1 = client.post("/api/v1/auth/login", json={"username": "testadmin", "password": "TestPass123!"})
+                    self.assertEqual(step1.status_code, 200)
+                    self.assertTrue(step1.json()["pin_required"])
+                    self.assertEqual(client.get("/api/v1/portfolio").status_code, 401)
+                    # Wrong PIN rejected, right PIN grants full session
+                    self.assertEqual(client.post("/api/v1/auth/verify-pin", json={"pin": "000000"}).status_code, 401)
+                    self.assertEqual(client.get("/api/v1/portfolio").status_code, 401)
+                    step2 = client.post("/api/v1/auth/verify-pin", json={"pin": "482910"})
+                    self.assertEqual(step2.status_code, 200)
+                    self.assertEqual(client.get("/api/v1/portfolio").status_code, 200)
+                    # Clear PIN reverts to password-only login
+                    pin_clr = client.put("/api/v1/auth/pin", json={"current_password": "TestPass123!", "clear_pin": True})
+                    self.assertEqual(pin_clr.status_code, 200)
+                    self.assertFalse(pin_clr.json()["enabled"])
             finally:
                 if old_u is None:
                     os.environ.pop("APP_USERNAME", None)

@@ -109,6 +109,22 @@
     .foot {
       text-align: center; margin-top: 18px; font-size: 11.5px; color: #64748b;
     }
+    .step-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 650; color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 4px 10px; border-radius: 999px; margin-bottom: 14px;
+    }
+    .pin-input {
+      text-align: center; font-size: 22px; letter-spacing: 0.38em; font-weight: 700;
+      padding: 13px 44px 13px 18px; font-variant-numeric: tabular-nums;
+    }
+    .link-btn {
+      width: 100%; margin-top: 10px; padding: 9px; border: 1px solid var(--border);
+      border-radius: 10px; background: transparent; color: var(--muted);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .link-btn:hover { color: var(--text); border-color: rgba(148, 163, 184, 0.35); }
   </style>
 </head>
 <body>
@@ -141,6 +157,23 @@
           <span id="submitLabel">Sign In</span>
         </button>
       </form>
+      <form id="pinForm" novalidate style="display:none;">
+        <div class="step-badge">Step 2 of 2 · Security PIN</div>
+        <div class="field">
+          <label for="pinInput">Enter your 4–8 digit PIN</label>
+          <div class="input-wrap">
+            <input type="password" id="pinInput" class="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="one-time-code" placeholder="••••••" required />
+            <button type="button" class="pw-toggle" id="pinToggle" aria-label="Toggle PIN visibility">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="submit" id="pinSubmitBtn">
+          <span class="spinner" id="pinSpinner"></span>
+          <span id="pinSubmitLabel">Verify PIN</span>
+        </button>
+        <button type="button" class="link-btn" id="backToPwBtn">← Back to Password</button>
+      </form>
     </div>
     <div class="foot">Protected personal workspace · Installable as mobile app</div>
   </div>
@@ -148,13 +181,31 @@
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
     }
+    const err = document.getElementById('err');
+    const loginForm = document.getElementById('loginForm');
+    const pinForm = document.getElementById('pinForm');
     const pw = document.getElementById('password');
+    const pinInput = document.getElementById('pinInput');
+
     document.getElementById('pwToggle').addEventListener('click', () => {
       pw.type = pw.type === 'password' ? 'text' : 'password';
     });
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    document.getElementById('pinToggle').addEventListener('click', () => {
+      pinInput.type = pinInput.type === 'password' ? 'text' : 'password';
+    });
+    pinInput.addEventListener('input', () => {
+      pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 8);
+    });
+    document.getElementById('backToPwBtn').addEventListener('click', () => {
+      err.style.display = 'none';
+      pinInput.value = '';
+      pinForm.style.display = 'none';
+      loginForm.style.display = 'block';
+      pw.focus();
+    });
+
+    loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const err = document.getElementById('err');
       const btn = document.getElementById('submitBtn');
       const spin = document.getElementById('spinner');
       const lbl = document.getElementById('submitLabel');
@@ -170,6 +221,14 @@
           })
         });
         if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (data.pin_required) {
+            loginForm.style.display = 'none';
+            pinForm.style.display = 'block';
+            pinInput.value = '';
+            pinInput.focus();
+            return;
+          }
           window.location.href = '/';
           return;
         }
@@ -181,6 +240,40 @@
         err.style.display = 'block';
       } finally {
         btn.disabled = false; spin.style.display = 'none'; lbl.textContent = 'Sign In';
+      }
+    });
+
+    pinForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('pinSubmitBtn');
+      const spin = document.getElementById('pinSpinner');
+      const lbl = document.getElementById('pinSubmitLabel');
+      err.style.display = 'none';
+      if (pinInput.value.length < 4) {
+        err.textContent = 'Enter your 4–8 digit security PIN.';
+        err.style.display = 'block';
+        return;
+      }
+      btn.disabled = true; spin.style.display = 'inline-block'; lbl.textContent = 'Verifying...';
+      try {
+        const res = await fetch('/api/v1/auth/verify-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: pinInput.value })
+        });
+        if (res.ok) {
+          window.location.href = '/';
+          return;
+        }
+        const d = await res.json().catch(() => ({ detail: 'Invalid security PIN.' }));
+        err.textContent = d.detail || 'Invalid security PIN.';
+        err.style.display = 'block';
+        pinInput.select();
+      } catch {
+        err.textContent = 'Network error. Please check your connection.';
+        err.style.display = 'block';
+      } finally {
+        btn.disabled = false; spin.style.display = 'none'; lbl.textContent = 'Verify PIN';
       }
     });
   </script>

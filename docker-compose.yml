@@ -13,6 +13,8 @@ services:
       APP_USERNAME: ${APP_USERNAME:-admin}
       APP_PASSWORD: ${APP_PASSWORD:-changeme}
       APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:-}
+      APP_PIN: ${APP_PIN:-}
+      APP_PIN_HASH: ${APP_PIN_HASH:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       TZ: ${TZ:-Asia/Jakarta}
     volumes:

@@ -61,6 +61,11 @@ DEFAULT_NAV_STATE: dict[str, Any] = {
     "base_sgdidr": 0.0,
 }
 
+DEFAULT_SECURITY_CONFIG: dict[str, Any] = {
+    "pin_hash": "",
+    "pin_updated_at": None,
+}
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "strategy": "fallback_balanced",
     "target_weights": {
@@ -78,6 +83,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "investor_profile": DEFAULT_INVESTOR_PROFILE,
     "nav_state": DEFAULT_NAV_STATE,
     "llm_config": DEFAULT_LLM_CONFIG,
+    "security_config": DEFAULT_SECURITY_CONFIG,
 }
 
 
@@ -475,9 +481,11 @@ class PortfolioDB:
 
     def export_all_json(self) -> dict[str, Any]:
         settings = self.get_settings()
-        # Never leak raw LLM or Brave Search API keys in downloadable JSON backups
+        # Never leak raw LLM/Brave API keys or PIN hashes in downloadable JSON backups
         if isinstance(settings.get("llm_config"), dict):
             settings["llm_config"] = {**settings["llm_config"], "api_key": "", "brave_api_key": ""}
+        if isinstance(settings.get("security_config"), dict):
+            settings["security_config"] = {**settings["security_config"], "pin_hash": ""}
         return {
             "exported_at": _utc_now(),
             "holdings": self.list_holdings(),
@@ -485,6 +493,18 @@ class PortfolioDB:
             "nav_snapshots": self.list_nav_snapshots(),
             "settings": settings,
         }
+
+    # ---------- Security / 2-Layer PIN Config ----------
+    def get_security_config(self) -> dict[str, Any]:
+        return dict(self.get_settings().get("security_config") or DEFAULT_SECURITY_CONFIG)
+
+    def set_pin_hash(self, pin_hash: str) -> dict[str, Any]:
+        cfg = {
+            "pin_hash": str(pin_hash or "").strip(),
+            "pin_updated_at": _utc_now() if pin_hash else None,
+        }
+        self.update_settings({"security_config": cfg})
+        return cfg
 
     # ---------- LLM Config ----------
     def get_llm_settings(self) -> dict[str, Any]:

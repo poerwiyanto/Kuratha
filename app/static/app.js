@@ -1921,6 +1921,7 @@ function wireEvents() {
     document.getElementById('targetModal').classList.remove('open');
     document.getElementById('txModal').classList.remove('open');
     document.getElementById('copilotSettingsModal').classList.remove('open');
+    document.getElementById('pinSecurityModal').classList.remove('open');
   });
 
   // Lock / Reset Portfolio NAV = 100
@@ -2178,6 +2179,59 @@ function wireEvents() {
       await refreshNavAndTx();
       refreshPortfolioRisk();
       showToast('Transaction deleted & reverted');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  });
+
+  // 2-Layer Security PIN Modal
+  async function openPinSecurityModal() {
+    document.getElementById('secCurrentPw').value = '';
+    document.getElementById('secNewPin').value = '';
+    document.getElementById('secConfirmPin').value = '';
+    document.getElementById('secClearPin').checked = false;
+    const banner = document.getElementById('pinStatusBanner');
+    const clearWrap = document.getElementById('secClearPinWrap');
+    banner.textContent = 'Checking PIN status…';
+    clearWrap.style.display = 'none';
+    document.getElementById('pinSecurityModal').classList.add('open');
+    try {
+      const st = await api('/api/v1/auth/pin/status');
+      if (st.enabled) {
+        const srcTxt = st.source === 'env' ? 'configured via .env (APP_PIN)' : 'enabled (stored as salted scrypt hash)';
+        banner.innerHTML = `<span class="badge badge-green" style="margin-right:6px;">Active</span> 2-layer PIN is ${srcTxt}.`;
+        clearWrap.style.display = st.source === 'app_settings' ? 'block' : 'none';
+      } else {
+        banner.innerHTML = `<span class="badge badge-amber" style="margin-right:6px;">Off</span> Password-only sign-in. Set a 4–8 digit PIN below to enable 2-layer auth.`;
+      }
+    } catch (err) {
+      banner.textContent = err.message;
+    }
+  }
+  ['secNewPin', 'secConfirmPin'].forEach(id => {
+    document.getElementById(id).addEventListener('input', e => {
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8);
+    });
+  });
+  document.getElementById('pinSecurityBtn').addEventListener('click', openPinSecurityModal);
+  document.getElementById('closePinModalBtn').addEventListener('click', () => document.getElementById('pinSecurityModal').classList.remove('open'));
+  document.getElementById('cancelPinModalBtn').addEventListener('click', () => document.getElementById('pinSecurityModal').classList.remove('open'));
+  document.getElementById('savePinBtn').addEventListener('click', async () => {
+    const curPw = document.getElementById('secCurrentPw').value;
+    const clearPin = document.getElementById('secClearPin').checked;
+    const p1 = document.getElementById('secNewPin').value.trim();
+    const p2 = document.getElementById('secConfirmPin').value.trim();
+    if (!clearPin) {
+      if (!/^\d{4,8}$/.test(p1)) { showToast('PIN must be 4 to 8 numeric digits', 'err'); return; }
+      if (p1 !== p2) { showToast('PIN confirmation does not match', 'err'); return; }
+    }
+    try {
+      await api('/api/v1/auth/pin', {
+        method: 'PUT',
+        body: JSON.stringify({ current_password: curPw, new_pin: clearPin ? null : p1, clear_pin: clearPin })
+      });
+      document.getElementById('pinSecurityModal').classList.remove('open');
+      showToast(clearPin ? 'Security PIN disabled' : '2-layer Security PIN saved');
     } catch (err) {
       showToast(err.message, 'err');
     }

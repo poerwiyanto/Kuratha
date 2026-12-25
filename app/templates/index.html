@@ -25,7 +25,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/app.css?v=36" />
+  <link rel="stylesheet" href="/static/app.css?v=37" />
 </head>
 <body>
   <!-- Sticky Frosted Top Header -->
@@ -66,6 +66,9 @@
           <svg id="refreshIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
         <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme"></button>
+        <button class="icon-btn" id="pinSecurityBtn" title="2-Layer Security PIN" aria-label="2-Layer Security PIN">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+        </button>
         <button class="icon-btn" id="logoutBtn" title="Sign out" aria-label="Sign out">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
         </button>
@@ -648,6 +651,45 @@
     </div>
   </div>
 
+  <!-- 2-Layer Security PIN Modal -->
+  <div class="modal-backdrop" id="pinSecurityModal" role="dialog" aria-modal="true" aria-labelledby="pinSecurityTitle">
+    <div class="modal-card" style="width:min(420px,100%);">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title" id="pinSecurityTitle">2-Layer Security PIN</h3>
+          <p class="card-sub">Require a 4–8 digit PIN after your password on sign-in</p>
+        </div>
+        <button class="icon-btn icon-btn-sm" id="closePinModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div id="pinStatusBanner" style="font-size:12.5px;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px;"></div>
+      <div class="fld-group">
+        <label class="fld" for="secCurrentPw">Current Password</label>
+        <input type="password" id="secCurrentPw" autocomplete="current-password" placeholder="Verify your password to change PIN" />
+      </div>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div class="fld-group">
+          <label class="fld" for="secNewPin">New PIN (4–8 digits)</label>
+          <input type="password" id="secNewPin" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="e.g. 123456" />
+        </div>
+        <div class="fld-group">
+          <label class="fld" for="secConfirmPin">Confirm PIN</label>
+          <input type="password" id="secConfirmPin" inputmode="numeric" maxlength="8" autocomplete="new-password" placeholder="Repeat PIN" />
+        </div>
+      </div>
+      <div class="fld-group" id="secClearPinWrap" style="margin-bottom:14px;display:none;">
+        <label class="switch-label" style="font-size:12.5px;">
+          <input type="checkbox" id="secClearPin" />
+          <span class="switch-ui"></span>
+          <span>Disable 2-layer PIN protection</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelPinModalBtn">Cancel</button>
+        <button class="btn btn-primary" id="savePinBtn">Save PIN</button>
+      </div>
+    </div>
+  </div>
+
   <div id="infoPopover" class="info-popover" role="tooltip" aria-hidden="true">
     <div class="info-pop-head">
       <strong id="infoPopTitle"></strong>
@@ -657,7 +699,7 @@
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=36"></script>
-  <script src="/static/app.js?v=36"></script>
+  <script src="/static/charts.js?v=37"></script>
+  <script src="/static/app.js?v=37"></script>
 </body>
 </html>
