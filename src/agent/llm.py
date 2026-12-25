@@ -303,7 +303,7 @@ async def run_agent_turn(
             base = (cfg.get("base_url") or (OPENAI_DEFAULT_BASE_URL if cfg["provider"] == "openai" else "https://openrouter.ai/api/v1")).rstrip("/")
             chat_url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
             extra_hdrs = (
-                {"HTTP-Referer": "https://robo.srv888177.hstgr.cloud", "X-Title": "Kuratha"}
+                {"HTTP-Referer": "https://github.com/poerwiyanto/Kuratha", "X-Title": "Kuratha"}
                 if cfg["provider"] == "openrouter"
                 else None
             )

@@ -24,7 +24,7 @@ services:
       - shared-network
     labels:
       - traefik.enable=true
-      - traefik.http.routers.robo-advisor.rule=Host(`${APP_DOMAIN:-robo.srv888177.hstgr.cloud}`)
+      - traefik.http.routers.robo-advisor.rule=Host(`${APP_DOMAIN:-kuratha.example.com}`)
       - traefik.http.routers.robo-advisor.entrypoints=web,websecure
       - traefik.http.routers.robo-advisor.tls=true
       - traefik.http.routers.robo-advisor.tls.certresolver=mytlschallenge
@@ -34,7 +34,7 @@ services:
       - traefik.http.middlewares.robo-advisor.headers.browserXSSFilter=true
       - traefik.http.middlewares.robo-advisor.headers.contentTypeNosniff=true
       - traefik.http.middlewares.robo-advisor.headers.forceSTSHeader=true
-      - traefik.http.middlewares.robo-advisor.headers.SSLHost=${ROOT_DOMAIN:-srv888177.hstgr.cloud}
+      - traefik.http.middlewares.robo-advisor.headers.SSLHost=${ROOT_DOMAIN:-example.com}
       - traefik.http.middlewares.robo-advisor.headers.STSIncludeSubdomains=true
       - traefik.http.middlewares.robo-advisor.headers.STSPreload=true
       - traefik.http.routers.robo-advisor.middlewares=robo-advisor@docker
