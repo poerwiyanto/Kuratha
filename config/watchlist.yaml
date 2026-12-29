@@ -18,6 +18,13 @@ categories:
       color: '#0284c7'
       unit: Rp/USD
       locked: true
+    - key: euridr
+      symbol: EUR
+      name: EUR / IDR
+      sub: ECB Daily Forex
+      color: '#0d9488'
+      unit: Rp/EUR
+      locked: false
   gold:
     label: Gold Price
     icon: 🪙
@@ -49,51 +56,37 @@ categories:
       color: '#64748b'
       unit: Pts
       locked: true
-    - key: BBCA.JK
-      symbol: BBCA.JK
-      name: BBCA.JK
-      sub: Bank Central Asia
+    - key: JRPT.JK
+      symbol: JRPT.JK
+      name: JRPT.JK
+      sub: IDX Equity (Yahoo Finance)
       color: '#0f766e'
       unit: Rp
       locked: false
-    - key: BMRI.JK
-      symbol: BMRI.JK
-      name: BMRI.JK
-      sub: Bank Mandiri
-      color: '#0284c7'
+    - key: ULTJ.JK
+      symbol: ULTJ.JK
+      name: ULTJ.JK
+      sub: IDX Equity (Yahoo Finance)
+      color: '#0f766e'
       unit: Rp
       locked: false
-    - key: BBRI.JK
-      symbol: BBRI.JK
-      name: BBRI.JK
-      sub: Bank Rakyat Indonesia
-      color: '#2563eb'
+    - key: BBCA.JK
+      symbol: BBCA.JK
+      name: BBCA.JK
+      sub: IDX Equity (Yahoo Finance)
+      color: '#0f766e'
       unit: Rp
       locked: false
     - key: ICBP.JK
       symbol: ICBP.JK
       name: ICBP.JK
-      sub: Indofood CBP (Consumer)
-      color: '#16a34a'
+      sub: IDX Equity (Yahoo Finance)
+      color: '#0f766e'
       unit: Rp
       locked: false
-    - key: MYOR.JK
-      symbol: MYOR.JK
-      name: MYOR.JK
-      sub: Mayora Indah (Consumer)
-      color: '#d97706'
-      unit: Rp
-      locked: false
-    - key: AMRT.JK
-      symbol: AMRT.JK
-      name: AMRT.JK
-      sub: Alfamart (Consumer Retail)
-      color: '#dc2626'
-      unit: Rp
-      locked: false
-    - key: SIDO.JK
-      symbol: SIDO.JK
-      name: SIDO.JK
+    - key: TSPC.JK
+      symbol: TSPC.JK
+      name: TSPC.JK
       sub: IDX Equity (Yahoo Finance)
       color: '#0f766e'
       unit: Rp
@@ -154,4 +147,18 @@ categories:
     label: US / Global ETFs
     icon: 🌐
     source: Yahoo Finance (Free)
-    items: []
+    items:
+    - key: VOO
+      symbol: VOO
+      name: VOO
+      sub: US / Global ETF (IDR equiv)
+      color: '#8b5cf6'
+      unit: Rp
+      locked: false
+    - key: SPY
+      symbol: SPY
+      name: SPY
+      sub: US / Global ETF (IDR equiv)
+      color: '#8b5cf6'
+      unit: Rp
+      locked: false
