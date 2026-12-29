@@ -346,10 +346,81 @@ function revertTransactionFromPortfolio(db, txId, marketBundle) {
   return tx;
 }
 
+function _priceAtIndex(dailyIdr, col, idx) {
+  const arr = dailyIdr?.[col];
+  if (!arr || !arr.length) return null;
+  for (let i = Math.min(idx, arr.length - 1); i >= 0; i--) {
+    const v = arr[i];
+    if (v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) > 0) {
+      return Number(v);
+    }
+  }
+  return null;
+}
+
+function _backfillMissedNavSnapshots(db, marketBundle, currentSnap) {
+  const navState = db.getNavState();
+  if (!navState.locked) return;
+  const dDates = marketBundle?.daily_dates || [];
+  const dailyIdr = marketBundle?.daily_idr || {};
+  if (!dDates.length) return;
+
+  const existing = db.listNavSnapshots();
+  if (!existing.length) return;
+  const existingDates = new Set(existing.map(s => s.date));
+  const lastRecordedDate = existing[existing.length - 1].date;
+  const targetEnd = currentSnap.as_of_date;
+  if (!targetEnd || lastRecordedDate >= targetEnd) return;
+
+  const holdings = db.listHoldings();
+  if (!holdings.length) return;
+  const availCols = new Set(Object.keys(dailyIdr));
+  const latestPrices = marketBundle?.latest_prices || {};
+  const fxRates = currentSnap.fx_rates || { IDR: 1.0, SGD: 14250 };
+
+  for (let idx = 0; idx < dDates.length; idx++) {
+    const dt = dDates[idx];
+    if (dt <= lastRecordedDate || dt >= targetEnd || existingDates.has(dt)) continue;
+
+    let totalIdr = 0;
+    for (const h of holdings) {
+      const qty = Number(h.quantity || 0);
+      if (qty <= 0) continue;
+      const unit = String(h.unit_type || 'idr').toLowerCase();
+      const manualPx = h.manual_price_idr !== null && h.manual_price_idr !== undefined ? Number(h.manual_price_idr) : null;
+      const priceCol = resolveHoldingPriceCol(h, availCols);
+
+      let unitPx = 1.0;
+      if (unit === 'idr') {
+        unitPx = 1.0;
+      } else if (manualPx !== null && manualPx > 0) {
+        unitPx = manualPx;
+      } else if (priceCol) {
+        const histPx = _priceAtIndex(dailyIdr, priceCol, idx);
+        unitPx = histPx || Number(latestPrices[priceCol] || h.avg_cost_idr || 0);
+      } else if (h.sleeve === 'fx_reserve') {
+        const fxCol = `${unit}idr`;
+        const histFx = _priceAtIndex(dailyIdr, fxCol, idx);
+        unitPx = histFx || Number(fxRates[unit.toUpperCase()] || h.avg_cost_idr || 0);
+      } else if (Number(h.avg_cost_idr) > 0) {
+        unitPx = Number(h.avg_cost_idr);
+      }
+      totalIdr += qty * unitPx;
+    }
+
+    if (totalIdr > 0) {
+      const sgdAtDt = _priceAtIndex(dailyIdr, 'sgdidr', idx) || currentSnap.sgdidr_rate;
+      db.recordNavSnapshot(dt, Math.round(totalIdr), sgdAtDt, 0);
+      existingDates.add(dt);
+    }
+  }
+}
+
 function computeNavResponse(db, marketBundle, currency = 'IDR') {
   const snap = computePortfolioSnapshot(db, marketBundle);
   const navState = db.getNavState();
   if (navState.locked && snap.total_market_idr > 0) {
+    _backfillMissedNavSnapshots(db, marketBundle, snap);
     db.recordNavSnapshot(snap.as_of_date, snap.total_market_idr, snap.sgdidr_rate);
   }
   const snaps = db.listNavSnapshots();
