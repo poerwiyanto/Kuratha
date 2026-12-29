@@ -339,7 +339,11 @@
     if (path === '/api/v1/watchlist' && method === 'POST') {
       const base = _getMarketUrl(db);
       const res = await _origFetch(`${base}/api/v1/market/watchlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (res.ok) await _syncMarket(db, false);
+      if (res.ok) {
+        await _syncMarket(db, false);
+        const d = await res.json().catch(() => ({}));
+        return _jsonRes({ ...d, ...(d.added || {}) });
+      }
       return res;
     }
     const delWlM = path.match(/^\/api\/v1\/watchlist\/(.+)$/);

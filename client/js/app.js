@@ -448,7 +448,7 @@ function renderPortfolioRisk() {
 
 async function refreshPortfolioRisk() {
   try {
-    PORTFOLIO_RISK_DATA = await api('/api/v1/portfolio/risk');
+    PORTFOLIO_RISK_DATA = await api(`/api/v1/portfolio/risk?currency=${encodeURIComponent(CURR)}`);
     renderPortfolioRisk();
   } catch (err) {
     console.warn('Portfolio risk load failed:', err);
@@ -586,7 +586,7 @@ function renderPortfolioLedger() {
   document.getElementById('holdingsCountSub').textContent = `${s.holdings.length} tracked position${s.holdings.length === 1 ? '' : 's'} · valued as of ${s.as_of_date}`;
   const tbody = document.getElementById('holdings-body');
   if (!s.holdings.length) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-soft);padding:24px 12px;">No holdings yet. Add a position, load the sample Rp 550M portfolio, or ask Copilot to add holdings.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-soft);padding:24px 12px;">No holdings yet. Add a position, load the sample Rp 10M portfolio, or ask Copilot to add holdings.</td></tr>`;
   } else {
     tbody.innerHTML = s.holdings.map(h => {
       const val = fmtIdrInCurr(h.market_value_idr, CURR);
@@ -2402,11 +2402,10 @@ function wireEvents() {
     try {
       const st = await api('/api/v1/auth/pin/status');
       if (st.enabled) {
-        const srcTxt = st.source === 'env' ? 'configured via .env (APP_PIN)' : 'enabled (stored as salted scrypt hash)';
-        banner.innerHTML = `<span class="badge badge-green" style="margin-right:6px;">Active</span> 2-layer PIN is ${srcTxt}.`;
-        clearWrap.style.display = st.source === 'app_settings' ? 'block' : 'none';
+        banner.innerHTML = `<span class="badge badge-green" style="margin-right:6px;">Active</span> On-device PIN lock is enabled (salted PBKDF2-SHA256 hash).`;
+        clearWrap.style.display = 'block';
       } else {
-        banner.innerHTML = `<span class="badge badge-amber" style="margin-right:6px;">Off</span> Password-only sign-in. Set a 4–8 digit PIN below to enable 2-layer auth.`;
+        banner.innerHTML = `<span class="badge badge-amber" style="margin-right:6px;">Off</span> PIN lock is off. Set a 4–8 digit PIN below to protect your portfolio on this device.`;
       }
     } catch (err) {
       banner.textContent = err.message;
