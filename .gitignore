@@ -1,0 +1,26 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Databases & local runtime state (use scripts/migrate_db.py instead)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+data/portfolio.db*
+data/.session_secret
+data/backups/
+data/cache/.pipeline.lock
+data/cache/*.tmp
+data/cache/wind_tunnel/
+
+# Tooling, virtualenvs, caches & temporary files
+.venv/
+__pycache__/
+*.pyc
+.opencode/
+.playwright-mcp/
+e2e-*.png
+*.pdf

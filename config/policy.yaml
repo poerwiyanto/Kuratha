@@ -1,0 +1,50 @@
+# Portfolio risk guardrails, Indonesian platform fees, and rebalancing rules.
+
+investor:
+  base_currency: "IDR"
+  anchor_currency: "SGD"
+  horizon_years_min: 3
+  horizon_years_max: 5
+  sample_start_capital_idr: 380000000
+  sample_monthly_deposit_idr: 15000000
+
+platforms:
+  bareksa:
+    buy_fee: 0.0
+    sell_fee: 0.0
+    tax_wrapper: "tax_exempt_mutual_fund"
+  indopremier:
+    buy_fee: 0.0019   # ~0.19% incl. broker + levy + VAT
+    sell_fee: 0.0029  # ~0.29% incl. 0.1% final income tax + levy
+    lot_size: 100
+  forex:
+    conversion_spread: 0.003  # 0.30% realistic bank/platform valas spread
+  antam_gold:
+    buy_extra_spread_5g: 0.015  # 1.5% incremental friction when batching 5g+ bars
+    sell_buyback_spread: 0.095  # 9.5% buyback discount vs retail selling price
+    target_bar_grams: 5
+
+screening:
+  allow_bumn: true
+  max_single_ubo_pct: 80.0
+  min_free_float_pct: 20.0
+  exclude_sbn_heavy_rdpt: true
+
+# Sleeve allocation bounds for capped optimizers (to avoid concentration & smooth-price illusion)
+sleeve_bounds:
+  fx_reserve: [0.15, 0.50]
+  gold_bars: [0.10, 0.30]
+  rdpu: [0.10, 0.40]
+  corp_rdpt: [0.05, 0.25]
+  idx_equity: [0.00, 0.35]
+
+rebalancing:
+  liquid_drift_band_abs: 0.05
+
+backtest:
+  walk_forward_train_months: 48
+  cvar_alpha: 0.05
+  cdar_alpha: 0.05
+  bootstrap_block_months: 3
+  bootstrap_resamples: 80
+  monte_carlo_paths: 5000
