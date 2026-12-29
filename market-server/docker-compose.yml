@@ -1,0 +1,30 @@
+services:
+  kuratha-market-server:
+    build:
+      context: ..
+      dockerfile: market-server/Dockerfile
+    image: kuratha-market-server:latest
+    container_name: kuratha-market-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8000"
+    environment:
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      TZ: ${TZ:-Asia/Jakarta}
+    volumes:
+      - ../data/cache:/app/data/cache
+      - ../config:/app/config
+      - ../dist:/app/dist:ro
+    networks:
+      - shared-network
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kuratha-market.rule=Host(`${MARKET_DOMAIN:-market.example.com}`)
+      - traefik.http.routers.kuratha-market.entrypoints=web,websecure
+      - traefik.http.routers.kuratha-market.tls=true
+      - traefik.http.routers.kuratha-market.tls.certresolver=mytlschallenge
+      - traefik.http.services.kuratha-market.loadbalancer.server.port=8000
+
+networks:
+  shared-network:
+    external: true

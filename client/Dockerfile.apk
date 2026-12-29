@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+# Build installable Android Debug APK for Kuratha Local-First Client via Capacitor
+FROM node:20-bookworm
+
+ARG DEFAULT_MARKET_SERVER_URL=https://market.example.com
+ENV DEBIAN_FRONTEND=noninteractive
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH="${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless unzip wget curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Android Command-Line Tools & SDK 34
+RUN mkdir -p ${ANDROID_HOME}/cmdline-tools && \
+    wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline.zip && \
+    unzip -q /tmp/cmdline.zip -d ${ANDROID_HOME}/cmdline-tools && \
+    mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest && \
+    rm -f /tmp/cmdline.zip && \
+    yes | sdkmanager --licenses >/dev/null && \
+    sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+WORKDIR /build/client
+COPY client/package.json ./
+RUN npm install --no-audit --no-fund
+
+# Copy clean web assets into www/ so Capacitor doesn't nest android/ inside webDir
+COPY client/index.html client/app.css client/manifest.webmanifest client/sw.js ./www/
+COPY client/js ./www/js
+COPY client/vendor ./www/vendor
+COPY client/icons ./www/icons
+COPY client/capacitor.config.json ./
+
+# Point Capacitor webDir to www/ and bake optional default Market Server URL
+RUN sed -i 's|"webDir": "\."|"webDir": "www"|' capacitor.config.json && \
+    sed -i "s|http://127.0.0.1:8020|${DEFAULT_MARKET_SERVER_URL}|g" www/js/db.js www/js/local-api-shim.js
+
+RUN npx cap add android && npx cap sync android
+
+# Replace default Capacitor launcher icons with Kuratha's golden tortoise icon (skip mipmap-anydpi-v26 XML folder)
+RUN for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do \
+      [ -d "$d" ] || continue; \
+      cp www/icons/icon-192.png "$d/ic_launcher.png"; \
+      cp www/icons/icon-192.png "$d/ic_launcher_round.png"; \
+      cp www/icons/icon-192.png "$d/ic_launcher_foreground.png"; \
+    done
+
+# Sign with persistent host debug keystore when provided via BuildKit secret so upgrades preserve on-device data
+RUN --mount=type=secret,id=debug_keystore,target=/tmp/debug.keystore \
+    mkdir -p /root/.android && \
+    if [ -s /tmp/debug.keystore ]; then ln -sf /tmp/debug.keystore /root/.android/debug.keystore; fi && \
+    cd android && ./gradlew assembleDebug --no-daemon && \
+    mkdir -p /out && \
+    cp app/build/outputs/apk/debug/app-debug.apk /out/kuratha-debug.apk

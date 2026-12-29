@@ -1,0 +1,13 @@
+{
+  "appId": "com.kuratha.wealth",
+  "appName": "Kuratha",
+  "webDir": ".",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

@@ -24,3 +24,10 @@ __pycache__/
 .playwright-mcp/
 e2e-*.png
 *.pdf
+dist/
+*.apk
+*.keystore
+*.jks
+!Dockerfile.apk
+client/node_modules/
+client/android/
