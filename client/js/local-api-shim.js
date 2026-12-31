@@ -571,11 +571,18 @@
       return _streamJobResponse(job, after, opts.signal || null);
     }
     const stopM = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)\/stop$/);
-    if (stopM && method === 'POST') {
-      const sid = Number(stopM[1]);
-      const job = _activeJobs.get(sid);
-      if (job && job.status === 'running') job.abort.abort();
-      _clearPendingChat(sid);
+    if ((stopM || path === '/api/v1/agent/stop-all') && method === 'POST') {
+      const targetSid = stopM ? Number(stopM[1]) : null;
+      for (const [jid, job] of _activeJobs.entries()) {
+        if (targetSid !== null && jid !== targetSid) continue;
+        if (job && job.status === 'running') {
+          job.status = 'done';
+          job.abort.abort();
+          job.listeners.forEach(fn => { try { fn({ id: job.events.length, ev: { type: 'stopped' } }); fn(null); } catch {} });
+          job.listeners.clear();
+        }
+        _clearPendingChat(jid);
+      }
       return _jsonRes({ ok: true, stopped: true });
     }
     if (path === '/api/v1/agent/chat' && method === 'POST') {

@@ -1359,11 +1359,12 @@ function processSseChunk(rawChunk, ctx) {
 
 function stopChatGeneration() {
   USER_STOPPED = true;
-  if (ACTIVE_SESSION_ID) {
-    const hdrs = { 'Content-Type': 'application/json' };
-    if (PIN_TOKEN) hdrs['X-Pin-Token'] = PIN_TOKEN;
-    fetch(`/api/v1/agent/sessions/${ACTIVE_SESSION_ID}/stop`, { method: 'POST', headers: hdrs }).catch(() => {});
-  }
+  const hdrs = { 'Content-Type': 'application/json' };
+  if (PIN_TOKEN) hdrs['X-Pin-Token'] = PIN_TOKEN;
+  const stopUrl = ACTIVE_SESSION_ID
+    ? `/api/v1/agent/sessions/${ACTIVE_SESSION_ID}/stop`
+    : '/api/v1/agent/stop-all';
+  fetch(stopUrl, { method: 'POST', headers: hdrs }).catch(() => {});
   if (ACTIVE_CHAT_ABORT) {
     ACTIVE_CHAT_ABORT.abort();
     ACTIVE_CHAT_ABORT = null;
@@ -1473,7 +1474,16 @@ async function _runStreamWithAutoReconnect(initialFetcher, streamCtx) {
           throw new Error(err.detail || 'Chat request failed');
         }
         await _readSseResponse(res, streamCtx);
-        if (streamCtx.finished || USER_STOPPED) break;
+        if (USER_STOPPED) {
+          streamCtx.finished = true;
+          streamCtx.liveStatus.remove();
+          if (!streamCtx.liveBody.textContent.trim()) {
+            streamCtx.liveBody.innerHTML = '<div class="muted" style="font-size:12px;margin-top:6px;"><em>Stopped by user.</em></div>';
+          }
+          showToast('Copilot stopped', 'info');
+          break;
+        }
+        if (streamCtx.finished) break;
         if (ACTIVE_SESSION_ID) {
           const sessData = await api(`/api/v1/agent/sessions/${ACTIVE_SESSION_ID}`);
           if (!sessData.active_job) {
