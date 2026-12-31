@@ -1153,6 +1153,69 @@ function buildThinkingBox(reasoning, tokens = 0, startOpen = false) {
   return { details, tokSpan, body };
 }
 
+const ICON_COPY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+const ICON_CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_RETRY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+
+async function _copyTextToClipboard(text) {
+  const str = String(text || '');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(str);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function _buildMsgActions(role, rawText) {
+  const bar = document.createElement('div');
+  bar.className = `msg-actions msg-actions-${role}`;
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'msg-act-btn';
+  copyBtn.title = 'Copy message';
+  copyBtn.innerHTML = `${ICON_COPY}<span>Copy</span>`;
+  copyBtn.addEventListener('click', async () => {
+    const ok = await _copyTextToClipboard(rawText);
+    if (ok) {
+      copyBtn.innerHTML = `${ICON_CHECK}<span>Copied</span>`;
+      showToast('Copied to clipboard');
+      setTimeout(() => { copyBtn.innerHTML = `${ICON_COPY}<span>Copy</span>`; }, 1600);
+    } else {
+      showToast('Could not copy text', 'err');
+    }
+  });
+  bar.appendChild(copyBtn);
+
+  if (role === 'user') {
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'msg-act-btn';
+    retryBtn.title = 'Retry this prompt';
+    retryBtn.innerHTML = `${ICON_RETRY}<span>Retry</span>`;
+    retryBtn.addEventListener('click', () => {
+      if (IS_SENDING) { showToast('Wait for current response or tap Stop', 'info'); return; }
+      sendChatMessage(rawText);
+    });
+    bar.appendChild(retryBtn);
+  }
+  return bar;
+}
+
 function appendChatBubble(role, content, toolCalls = [], charts = [], reasoning = '', reasoningTokens = 0) {
   const feed = document.getElementById('chat-feed');
   const welcome = feed.querySelector('.welcome-card');
@@ -1179,6 +1242,9 @@ function appendChatBubble(role, content, toolCalls = [], charts = [], reasoning 
     (charts || []).forEach(ch => renderInlineChart(div, ch));
   }
   feed.appendChild(div);
+  if (content && String(content).trim()) {
+    feed.appendChild(_buildMsgActions(role, content));
+  }
   feed.scrollTop = feed.scrollHeight;
   return div;
 }
@@ -1271,6 +1337,10 @@ function processSseChunk(rawChunk, ctx) {
       }
       ctx.liveBody.innerHTML = renderMarkdown(ev.message.content);
       (ev.message.charts || ctx.streamedCharts).forEach(ch => renderInlineChart(ctx.liveDiv, ch));
+      if (ev.message.content && String(ev.message.content).trim() && !ctx.actionsAdded) {
+        ctx.actionsAdded = true;
+        ctx.liveDiv.insertAdjacentElement('afterend', _buildMsgActions('assistant', ev.message.content));
+      }
     } else if (ev.type === 'done' || ev.type === 'stopped') {
       ctx.finished = true;
       if (ev.type === 'stopped') {

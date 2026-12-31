@@ -848,6 +848,42 @@ tbody tr:last-child td { border-bottom: none; }
   border-bottom-left-radius: 4px;
   box-shadow: var(--shadow-sm);
 }
+.msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -4px;
+  margin-bottom: 4px;
+}
+.msg-actions-user {
+  align-self: flex-end;
+  justify-content: flex-end;
+}
+.msg-actions-assistant {
+  align-self: flex-start;
+  justify-content: flex-start;
+}
+.msg-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.msg-act-btn:hover {
+  color: var(--text);
+  border-color: var(--primary);
+  background: var(--surface-2);
+}
+.msg-act-btn:active { transform: scale(0.97); }
 .msg-assistant h2, .msg-assistant h3, .msg-assistant h4 {
   margin: 10px 0 5px;
   font-size: 14px;
