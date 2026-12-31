@@ -37,10 +37,23 @@ function resolveHoldingPriceCol(h, availCols) {
   return null;
 }
 
+function _priceOnDate(dailyDates, dailyIdr, col, targetDate) {
+  const arr = dailyIdr?.[col];
+  if (!arr || !arr.length || !dailyDates || !dailyDates.length || !targetDate) return null;
+  let idx = -1;
+  for (let i = 0; i < dailyDates.length; i++) {
+    if (dailyDates[i] <= targetDate) idx = i;
+    else break;
+  }
+  if (idx < 0) idx = 0;
+  return _priceAtIndex(dailyIdr, col, idx);
+}
+
 function computePortfolioSnapshot(db, marketBundle) {
   const holdings = db.listHoldings();
   const settings = db.getSettings();
   const tw = settings.target_weights || {};
+  const navBaseDate = settings.nav_state?.locked ? String(settings.nav_state.base_date || '') : '';
   const latestPrices = marketBundle?.latest_prices || {};
   const fxRates = { IDR: 1.0, ...(marketBundle?.fx_rates || { SGD: 14250, USD: 16500 }) };
   const sgdidr = Number(fxRates.SGD || 14250);
@@ -55,6 +68,8 @@ function computePortfolioSnapshot(db, marketBundle) {
   let totalMarket = 0;
   let totalCost = 0;
   let totalWalkAway = 0;
+  const dailyDates = marketBundle?.daily_dates || [];
+  const dailyIdr = marketBundle?.daily_idr || {};
 
   for (const h of holdings) {
     const qty = Number(h.quantity || 0);
@@ -76,7 +91,19 @@ function computePortfolioSnapshot(db, marketBundle) {
     }
 
     const mvIdr = qty * unitPx;
-    const costIdr = unit === 'idr' ? qty : (Number(h.avg_cost_idr) > 0 ? qty * Number(h.avg_cost_idr) : mvIdr);
+    let costIdr = mvIdr;
+    if (unit === 'idr') {
+      costIdr = qty;
+    } else if (Number(h.avg_cost_idr) > 0) {
+      costIdr = qty * Number(h.avg_cost_idr);
+    } else {
+      // Auto-anchor cost basis to the closing price on the date the holding was set (or NAV base date)
+      const hDate = String(h.updated_at || '').slice(0, 10);
+      const refDate = (navBaseDate && (!hDate || navBaseDate < hDate)) ? navBaseDate : hDate;
+      const colForHist = priceCol || (h.sleeve === 'fx_reserve' ? `${unit}idr` : null);
+      const refPx = colForHist ? _priceOnDate(dailyDates, dailyIdr, colForHist, refDate) : null;
+      costIdr = (refPx && refPx > 0) ? qty * refPx : mvIdr;
+    }
     const pnlIdr = mvIdr - costIdr;
     const pnlPct = costIdr > 0 ? (pnlIdr / costIdr) * 100.0 : 0.0;
 

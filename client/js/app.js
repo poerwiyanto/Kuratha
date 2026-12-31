@@ -493,7 +493,7 @@ function renderPortfolioLedger() {
   const pnlVal = fmtIdrInCurr(s.total_pnl_idr, CURR);
 
   document.getElementById('port-kpis').innerHTML = `
-    <div class="hero-label">Total Net Worth (${CURR}) <button type="button" class="info-btn" data-tip-title="Portfolio Summary" data-tip="Total Net Worth values all positions at the latest daily price. Walk-Away Cash is what you'd actually keep after selling (minus Antam ~9.5% buyback spread and broker/FX fees). Non-IDR Shield is the share in FX, gold, and US/global ETFs." aria-label="About Portfolio Summary">i</button></div>
+    <div class="hero-label">Total Net Worth (${CURR}) <button type="button" class="info-btn" data-tip-title="Portfolio Summary" data-tip="Total Net Worth values all positions at the latest daily price. The P/L badge tracks gain/loss against your Average Buy Price (or since the date each holding was set if left blank). Walk-Away Cash is what you'd actually keep after selling (minus Antam ~9.5% buyback spread and broker/FX fees). Non-IDR Shield is the share in FX, gold, and US/global ETFs." aria-label="About Portfolio Summary">i</button></div>
     <div class="hero-main-row">
       <div class="hero-value">${mv}</div>
       <span class="hero-pnl-pill ${s.total_pnl_pct < 0 ? 'neg' : ''}">${pnlSign}${s.total_pnl_pct}% (${pnlSign}${pnlVal})</span>

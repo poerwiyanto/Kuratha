@@ -324,7 +324,19 @@
     }
     if (path === '/api/v1/holdings' && method === 'POST') {
       try {
-        const h = db.upsertHolding(body);
+        const payload = { ...body };
+        // Auto-anchor entry price on new holdings when Average Buy Price is left blank/0
+        const unit = String(payload.unit_type || 'idr').toLowerCase();
+        if (!payload.id && unit !== 'idr' && !(Number(payload.avg_cost_idr) > 0)) {
+          const latestPrices = _marketBundle?.latest_prices || {};
+          const fxRates = _marketBundle?.fx_rates || {};
+          const col = resolveHoldingPriceCol(payload, new Set(Object.keys(latestPrices)));
+          const livePx = (payload.manual_price_idr && Number(payload.manual_price_idr) > 0)
+            ? Number(payload.manual_price_idr)
+            : (col && latestPrices[col] > 0 ? Number(latestPrices[col]) : (payload.sleeve === 'fx_reserve' && fxRates[unit.toUpperCase()] > 0 ? Number(fxRates[unit.toUpperCase()]) : 0));
+          if (livePx > 0) payload.avg_cost_idr = Number(livePx.toFixed(4));
+        }
+        const h = db.upsertHolding(payload);
         return _jsonRes(h);
       } catch (e) { return _jsonRes({ detail: e.message }, 400); }
     }
