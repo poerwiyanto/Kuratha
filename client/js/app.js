@@ -149,7 +149,7 @@ async function api(url, opts = {}) {
       showPinLockOverlay();
       throw new Error(err.detail || 'PIN verification required.');
     }
-    window.location.href = '/login';
+    if (PIN_ENABLED) showPinLockOverlay();
     throw new Error('Unauthorized');
   }
   if (!res.ok) {
@@ -1323,7 +1323,7 @@ function processSseChunk(rawChunk, ctx) {
         syncCurrencySelect();
         renderPortfolioLedger();
         refreshNavAndTx();
-        if (ACTIVE_NAV === 'prices') renderWatchlist();
+        if (ACTIVE_NAV === 'prices') renderPricesTab();
         showToast('Portfolio updated by Copilot');
       }).catch(() => {});
     } else if (ev.type === 'message') {
@@ -1466,7 +1466,7 @@ async function _runStreamWithAutoReconnect(initialFetcher, streamCtx) {
             showPinLockOverlay();
             return;
           }
-          window.location.href = '/login';
+          if (PIN_ENABLED) showPinLockOverlay();
           return;
         }
         if (!res.ok) {
@@ -1871,17 +1871,7 @@ function wireEvents() {
     }
   });
 
-  document.getElementById('logoutBtn').addEventListener('click', async () => {
-    const ok = await confirmAction({
-      title: 'Sign Out',
-      message: 'Sign out of Kuratha on this device?',
-      okLabel: 'Sign Out',
-      danger: false
-    });
-    if (!ok) return;
-    await api('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
-    window.location.href = '/login';
-  });
+  // Local-first mode has no remote /login route; logout buttons stay hidden
 
   // Chat events
   const chatInput = document.getElementById('chatInput');
@@ -2570,10 +2560,7 @@ function wireEvents() {
       btn.textContent = 'Unlock';
     }
   });
-  document.getElementById('pinLockLogoutBtn').addEventListener('click', async () => {
-    await fetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
-    window.location.href = '/login';
-  });
+  // pinLockLogoutBtn is hidden in local-first mode
 
   // Auto-lock only after leaving the app for > 5 minutes (300,000 ms)
   const PIN_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -2712,7 +2699,7 @@ async function bootApp() {
   try {
     const res = await fetch('/api/v1/auth/session');
     if (res.status === 401) {
-      window.location.href = '/login';
+      showPinLockOverlay();
       return;
     }
     const sess = await res.json();
