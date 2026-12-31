@@ -20,7 +20,7 @@ from typing import Any
 
 import pandas as pd
 import yaml
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -330,6 +330,43 @@ def create_market_app(start_scheduler: bool = True) -> FastAPI:
     @app.get("/api/v1/market/fundamentals/{ticker}")
     def api_market_fundamentals(ticker: str, market: str = Query(default="auto")) -> dict[str, Any]:
         return analyze_stock_fundamentals(ticker, market=market)
+
+    @app.get("/api/v1/market/brave-search")
+    async def api_brave_search(
+        q: str = Query(..., min_length=1, max_length=400),
+        count: int = Query(default=5, ge=1, le=10),
+        x_brave_api_key: str | None = Header(default=None, alias="X-Brave-Api-Key"),
+    ) -> dict[str, Any]:
+        """Stateless CORS passthrough for client-side Brave Search (never stores or logs user key)."""
+        key = (x_brave_api_key or "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="Missing X-Brave-Api-Key header.")
+        import requests
+
+        def _do_search() -> dict[str, Any]:
+            r = requests.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": q.strip(), "count": int(count)},
+                headers={"Accept": "application/json", "X-Subscription-Token": key},
+                timeout=15,
+            )
+            if r.status_code != 200:
+                raise HTTPException(status_code=r.status_code, detail=f"Brave Search error ({r.status_code}).")
+            data = r.json()
+            web_results = (data.get("web") or {}).get("results") or []
+            return {
+                "query": q.strip(),
+                "results": [
+                    {
+                        "title": item.get("title", ""),
+                        "url": item.get("url", ""),
+                        "description": item.get("description", ""),
+                    }
+                    for item in web_results[: int(count)]
+                ],
+            }
+
+        return await asyncio.to_thread(_do_search)
 
     @app.post("/api/v1/market/watchlist")
     async def api_add_watchlist(req: WatchlistAddReq) -> dict[str, Any]:

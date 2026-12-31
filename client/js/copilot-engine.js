@@ -14,6 +14,22 @@ const LOCAL_TOOL_SCHEMAS = [
   { type: 'function', function: { name: 'analyze_stock_fundamentals', description: 'Analyze any IDX (.JK) or US stock ticker earnings trend, quality (Warren Buffett lens), and valuation/cycle (Howard Marks lens) via Market Server public fundamentals endpoint.', parameters: { type: 'object', properties: { ticker: { type: 'string' }, market: { type: 'string', enum: ['auto', 'IDX', 'US'] } }, required: ['ticker'] } } }
 ];
 
+const BRAVE_SEARCH_TOOL_SCHEMA = {
+  type: 'function',
+  function: {
+    name: 'brave_web_search',
+    description: 'Search the live web using Brave Search. ONLY use this tool when the user asks about external general knowledge, recent news, regulations, or macro events that cannot be answered by the portfolio, market, or quant tools.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Concise web search query' },
+        count: { type: 'integer', description: 'Number of results (1-10, default 5)' }
+      },
+      required: ['query']
+    }
+  }
+};
+
 function _resolveLocalWeights(db, snap, rawW, weightSource) {
   if (rawW && typeof rawW === 'object') {
     const clean = {};
@@ -143,15 +159,31 @@ async function executeLocalTool(name, args, db, marketBundle, marketServerUrl) {
     const data = await resp.json();
     return { result: data, charts, updated };
   }
+  if (name === 'brave_web_search') {
+    const q = String(a.query || '').trim();
+    if (!q) return { result: { error: 'Search query is required.' }, charts, updated };
+    const braveKey = String(db.getLlmSettings()?.brave_api_key || '').trim();
+    if (!braveKey) return { result: { error: 'Brave Search API key is not configured in Copilot Settings.' }, charts, updated };
+    const count = Math.min(10, Math.max(1, Number(a.count || 5)));
+    const base = String(marketServerUrl || '').replace(/\/+$/, '');
+    const resp = await fetch(`${base}/api/v1/market/brave-search?q=${encodeURIComponent(q)}&count=${count}`, {
+      headers: { 'X-Brave-Api-Key': braveKey }
+    });
+    const data = await resp.json().catch(() => ({ error: `Brave Search HTTP ${resp.status}` }));
+    return { result: resp.ok ? data : { error: data.detail || data.error || `Brave Search HTTP ${resp.status}` }, charts, updated };
+  }
   return { result: { error: `Unknown tool: ${name}` }, charts, updated };
 }
 
-function _buildLocalSystemPrompt(prof, snap) {
+function _buildLocalSystemPrompt(prof, snap, hasBraveSearch = false) {
+  const braveLine = hasBraveSearch
+    ? '\nYou also have access to brave_web_search — ONLY use it for external general knowledge, recent news, or macro/regulatory questions that cannot be answered by your portfolio, market, or quant tools. Cite sources as markdown links.'
+    : '';
   return `You are Kuratha's local-first AI Portfolio Copilot running directly on the user's device.
 All portfolio data stays strictly in on-device SQLite. NEVER guess numbers — always call your deterministic tools.
 Live Portfolio Value: Rp ${Number(snap.total_market_idr || 0).toLocaleString()} (Non-IDR Shield: ${snap.non_idr_shield_pct}%).
 Investor Profile: ${JSON.stringify(prof)}.
-For stock tickers (IDX .JK or US), call analyze_stock_fundamentals and present a structured Warren Buffett (Moat, ROE/ROIC, Owner Earnings FCF Quality, Balance Sheet) + Howard Marks (Valuation, Cycle Positioning, Margin of Safety) verdict.`;
+For stock tickers (IDX .JK or US), call analyze_stock_fundamentals and present a structured Warren Buffett (Moat, ROE/ROIC, Owner Earnings FCF Quality, Balance Sheet) + Howard Marks (Valuation, Cycle Positioning, Margin of Safety) verdict.${braveLine}`;
 }
 
 function _waitForVisibleOnline() {
@@ -201,7 +233,9 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
   }
 
   const snap = computePortfolioSnapshot(db, marketBundle);
-  const sysPrompt = _buildLocalSystemPrompt(db.getInvestorProfile(), snap);
+  const hasBrave = Boolean(cfg.brave_api_key && cfg.brave_api_key.trim());
+  const activeTools = hasBrave ? [...LOCAL_TOOL_SCHEMAS, BRAVE_SEARCH_TOOL_SCHEMA] : LOCAL_TOOL_SCHEMAS;
+  const sysPrompt = _buildLocalSystemPrompt(db.getInvestorProfile(), snap, hasBrave);
   const allToolLogs = [];
   const allCharts = [];
   const allReasoning = [];
@@ -216,7 +250,7 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
     if (prov === 'gemini') {
       const contents = history.map(h => ({ role: h.role === 'user' ? 'user' : 'model', parts: [{ text: h.content }] }));
       contents.push({ role: 'user', parts: [{ text: userMessage }] });
-      const gemTools = [{ functionDeclarations: LOCAL_TOOL_SCHEMAS.map(t => ({ name: t.function.name, description: t.function.description, parameters: t.function.parameters })) }];
+      const gemTools = [{ functionDeclarations: activeTools.map(t => ({ name: t.function.name, description: t.function.description, parameters: t.function.parameters })) }];
 
       for (let r = 0; r < 6; r++) {
         onEvent({ type: 'status', message: `Thinking (${model})...` });
@@ -277,7 +311,7 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
             method: 'POST',
             headers: hdrs,
             signal,
-            body: JSON.stringify({ model, messages: msgs, tools: LOCAL_TOOL_SCHEMAS, tool_choice: 'auto', temperature: 0.2 })
+            body: JSON.stringify({ model, messages: msgs, tools: activeTools, tool_choice: 'auto', temperature: 0.2 })
           },
           msg => onEvent({ type: 'status', message: msg })
         );
