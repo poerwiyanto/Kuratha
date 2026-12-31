@@ -2,11 +2,122 @@
 
 (function () {
   const _origFetch = window.fetch.bind(window);
+  const PIN_IDLE_MS = 5 * 60 * 1000; // 5 minutes
+  const PIN_TS_KEY = 'kt_pin_last_active';
+  const PENDING_CHAT_KEY = 'kt_pending_copilot';
   let _dbReady = null;
   let _marketBundle = null;
   let _marketPrices = null;
   let _pinUnlocked = false;
-  let _activeChatAbort = null;
+  const _activeJobs = new Map();
+
+  function _touchPinActivity() {
+    try { localStorage.setItem(PIN_TS_KEY, String(Date.now())); } catch {}
+  }
+  function _clearPinActivity() {
+    try { localStorage.removeItem(PIN_TS_KEY); } catch {}
+  }
+  function _isPinGraceValid() {
+    try {
+      const ts = Number(localStorage.getItem(PIN_TS_KEY) || 0);
+      return ts > 0 && (Date.now() - ts) < PIN_IDLE_MS;
+    } catch { return false; }
+  }
+  function _savePendingChat(sid, message) {
+    try { localStorage.setItem(PENDING_CHAT_KEY, JSON.stringify({ sessionId: sid, message, startedAt: Date.now() })); } catch {}
+  }
+  function _getPendingChat() {
+    try {
+      const raw = localStorage.getItem(PENDING_CHAT_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || (Date.now() - Number(obj.startedAt || 0)) > 10 * 60 * 1000) {
+        localStorage.removeItem(PENDING_CHAT_KEY);
+        return null;
+      }
+      return obj;
+    } catch { return null; }
+  }
+  function _clearPendingChat(sid) {
+    try {
+      const cur = _getPendingChat();
+      if (!cur || !sid || Number(cur.sessionId) === Number(sid)) localStorage.removeItem(PENDING_CHAT_KEY);
+    } catch {}
+  }
+
+  function _startDetachedCopilotJob(db, sid, msg, skipAppendUser = false) {
+    const prev = _activeJobs.get(sid);
+    if (prev && prev.status === 'running') return prev;
+    const job = {
+      sessionId: sid,
+      status: 'running',
+      events: [],
+      listeners: new Set(),
+      abort: new AbortController()
+    };
+    const push = ev => {
+      const idx = job.events.length;
+      const item = { id: idx, ev };
+      job.events.push(item);
+      job.listeners.forEach(fn => { try { fn(item); } catch {} });
+    };
+    _activeJobs.set(sid, job);
+    _savePendingChat(sid, msg);
+    push({ type: 'session', session_id: sid });
+
+    runLocalCopilotTurn({
+      sessionId: sid,
+      userMessage: msg,
+      db,
+      marketBundle: _marketBundle,
+      marketServerUrl: _getMarketUrl(db),
+      signal: job.abort.signal,
+      skipAppendUser,
+      onEvent: push
+    }).catch(err => {
+      push({ type: 'error', message: err?.message || String(err) });
+    }).finally(() => {
+      job.status = 'done';
+      _clearPendingChat(sid);
+      job.listeners.forEach(fn => { try { fn(null); } catch {} });
+      job.listeners.clear();
+    });
+    return job;
+  }
+
+  function _streamJobResponse(job, after = 0, reqSignal = null) {
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        let closed = false;
+        const close = () => {
+          if (closed) return;
+          closed = true;
+          job.listeners.delete(onItem);
+          try { controller.close(); } catch {}
+        };
+        const emit = item => {
+          if (closed) return;
+          try { controller.enqueue(enc.encode(`id: ${item.id}\ndata: ${JSON.stringify(item.ev)}\n\n`)); } catch { close(); }
+        };
+        const onItem = item => {
+          if (!item) { close(); return; }
+          emit(item);
+          if (item.ev && (item.ev.type === 'done' || item.ev.type === 'error' || item.ev.type === 'stopped')) close();
+        };
+        for (let i = Math.max(0, Number(after) || 0); i < job.events.length; i++) {
+          emit(job.events[i]);
+        }
+        if (job.status !== 'running') {
+          close();
+          return;
+        }
+        job.listeners.add(onItem);
+        if (reqSignal) reqSignal.addEventListener('abort', close);
+      }
+    });
+    return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  }
 
   function _jsonRes(data, status = 200) {
     return new Response(JSON.stringify(data), {
@@ -156,9 +267,13 @@
     const body = opts.body && typeof opts.body === 'string' ? (() => { try { return JSON.parse(opts.body); } catch { return {}; } })() : {};
     const db = await _ensureReady();
 
-    /* ---------- Auth & Local PIN (100% On-Device WebCrypto PBKDF2) ---------- */
+    /* ---------- Auth & Local PIN (100% On-Device WebCrypto PBKDF2, 5-min idle grace) ---------- */
     if (path === '/api/v1/auth/session' && method === 'GET') {
       const hasPin = Boolean(db.getSecurityConfig().pin_hash);
+      if (hasPin && (_pinUnlocked || _isPinGraceValid())) {
+        _pinUnlocked = true;
+        _touchPinActivity();
+      }
       return _jsonRes({
         authenticated: true,
         pin_enabled: hasPin,
@@ -170,6 +285,7 @@
       const ok = await verifyPinLocal(body.pin, db.getSecurityConfig().pin_hash);
       if (!ok) return _jsonRes({ detail: 'Invalid security PIN.' }, 401);
       _pinUnlocked = true;
+      _touchPinActivity();
       return _jsonRes({ ok: true, pin_token: 'local-ok' });
     }
     if (path === '/api/v1/auth/pin/status' && method === 'GET') {
@@ -180,6 +296,7 @@
       if (body.clear_pin) {
         db.updateSettings({ security_config: { pin_hash: '', pin_updated_at: null } });
         await db.persistNow();
+        _clearPinActivity();
         return _jsonRes({ ok: true, enabled: false, source: 'none', pin_token: '' });
       }
       const p = String(body.new_pin || '').trim();
@@ -188,10 +305,12 @@
       db.updateSettings({ security_config: { pin_hash: h, pin_updated_at: new Date().toISOString() } });
       await db.persistNow();
       _pinUnlocked = true;
+      _touchPinActivity();
       return _jsonRes({ ok: true, enabled: true, source: 'app_settings', pin_token: 'local-ok' });
     }
     if (path === '/api/v1/auth/logout' && method === 'POST') {
       _pinUnlocked = false;
+      _clearPinActivity();
       return _jsonRes({ ok: true });
     }
 
@@ -400,15 +519,51 @@
     const sessM = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)$/);
     if (sessM && method === 'GET') {
       const sid = Number(sessM[1]);
-      return _jsonRes({ session_id: sid, messages: db.getChatMessages(sid), active_job: null });
+      const msgs = db.getChatMessages(sid);
+      let job = _activeJobs.get(sid);
+      // Auto-recover if OS killed the WebView mid-turn while last message is still unanswered
+      if (!job || job.status !== 'running') {
+        const pend = _getPendingChat();
+        if (pend && Number(pend.sessionId) === sid && msgs.length && msgs[msgs.length - 1].role === 'user') {
+          job = _startDetachedCopilotJob(db, sid, pend.message, true);
+        } else if (pend && Number(pend.sessionId) === sid) {
+          _clearPendingChat(sid);
+        }
+      }
+      const activeJob = (job && job.status === 'running')
+        ? { session_id: sid, status: 'running', event_count: job.events.length }
+        : null;
+      return _jsonRes({ session_id: sid, messages: msgs, active_job: activeJob });
     }
     if (sessM && method === 'DELETE') {
-      db.deleteChatSession(Number(sessM[1]));
-      return _jsonRes({ deleted: true, id: Number(sessM[1]) });
+      const sid = Number(sessM[1]);
+      const job = _activeJobs.get(sid);
+      if (job && job.status === 'running') job.abort.abort();
+      _activeJobs.delete(sid);
+      _clearPendingChat(sid);
+      db.deleteChatSession(sid);
+      return _jsonRes({ deleted: true, id: sid });
+    }
+    const streamM = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)\/stream$/);
+    if (streamM && method === 'GET') {
+      const sid = Number(streamM[1]);
+      const after = Number(u.searchParams.get('after') || 0);
+      const job = _activeJobs.get(sid);
+      if (!job) {
+        const enc = new TextEncoder();
+        const doneStream = new ReadableStream({
+          start(c) { c.enqueue(enc.encode(`id: ${after}\ndata: ${JSON.stringify({ type: 'done' })}\n\n`)); c.close(); }
+        });
+        return new Response(doneStream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      return _streamJobResponse(job, after, opts.signal || null);
     }
     const stopM = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)\/stop$/);
     if (stopM && method === 'POST') {
-      if (_activeChatAbort) _activeChatAbort.abort();
+      const sid = Number(stopM[1]);
+      const job = _activeJobs.get(sid);
+      if (job && job.status === 'running') job.abort.abort();
+      _clearPendingChat(sid);
       return _jsonRes({ ok: true, stopped: true });
     }
     if (path === '/api/v1/agent/chat' && method === 'POST') {
@@ -416,36 +571,8 @@
       if (!msg) return _jsonRes({ detail: 'Message cannot be empty.' }, 400);
       let sid = body.session_id ? Number(body.session_id) : null;
       if (!sid) sid = db.createChatSession(msg.slice(0, 56)).id;
-
-      const enc = new TextEncoder();
-      const localAbort = new AbortController();
-      _activeChatAbort = localAbort;
-      if (opts.signal) opts.signal.addEventListener('abort', () => localAbort.abort());
-
-      const stream = new ReadableStream({
-        async start(controller) {
-          let evIdx = 0;
-          const send = ev => {
-            try { controller.enqueue(enc.encode(`id: ${evIdx++}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch {}
-          };
-          send({ type: 'session', session_id: sid });
-          try {
-            await runLocalCopilotTurn({
-              sessionId: sid,
-              userMessage: msg,
-              db,
-              marketBundle: _marketBundle,
-              marketServerUrl: _getMarketUrl(db),
-              signal: localAbort.signal,
-              onEvent: send
-            });
-          } finally {
-            _activeChatAbort = null;
-            try { controller.close(); } catch {}
-          }
-        }
-      });
-      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      const job = _startDetachedCopilotJob(db, sid, msg, false);
+      return _streamJobResponse(job, 0, opts.signal || null);
     }
 
     return _jsonRes({ detail: `Unhandled local API route: ${method} ${path}` }, 404);

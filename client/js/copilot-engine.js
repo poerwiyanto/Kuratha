@@ -154,15 +154,51 @@ Investor Profile: ${JSON.stringify(prof)}.
 For stock tickers (IDX .JK or US), call analyze_stock_fundamentals and present a structured Warren Buffett (Moat, ROE/ROIC, Owner Earnings FCF Quality, Balance Sheet) + Howard Marks (Valuation, Cycle Positioning, Margin of Safety) verdict.`;
 }
 
-async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, marketServerUrl, signal, onEvent }) {
+function _waitForVisibleOnline() {
+  return new Promise(resolve => {
+    const ready = () => (typeof document === 'undefined' || document.visibilityState === 'visible') && (typeof navigator === 'undefined' || navigator.onLine !== false);
+    if (ready()) { resolve(); return; }
+    const done = () => {
+      if (!ready()) return;
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', done);
+      if (typeof window !== 'undefined') window.removeEventListener('online', done);
+      setTimeout(resolve, 400);
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', done);
+    if (typeof window !== 'undefined') window.addEventListener('online', done);
+  });
+}
+
+async function _fetchWithWakeRetry(url, init, onStatus) {
+  const maxAttempts = 4;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      if (attempt >= maxAttempts) throw err;
+      if (onStatus) onStatus('Connection paused in background · resuming...');
+      await _waitForVisibleOnline();
+      await new Promise(r => setTimeout(r, 700 * attempt));
+    }
+  }
+}
+
+async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, marketServerUrl, signal, onEvent, skipAppendUser = false }) {
   const cfg = db.getLlmSettings();
   if (!cfg.api_key) {
     onEvent({ type: 'error', message: 'Configure your LLM API key in Copilot Settings (gear icon).' });
     return;
   }
-  const history = db.getChatMessages(sessionId, 24);
-  if (!history.length) db.renameChatSession(sessionId, userMessage.slice(0, 56));
-  db.appendChatMessage(sessionId, 'user', userMessage);
+  const allMsgs = db.getChatMessages(sessionId, 25);
+  const history = skipAppendUser && allMsgs.length && allMsgs[allMsgs.length - 1].role === 'user'
+    ? allMsgs.slice(0, -1)
+    : allMsgs;
+  if (!skipAppendUser) {
+    if (!history.length) db.renameChatSession(sessionId, userMessage.slice(0, 56));
+    db.appendChatMessage(sessionId, 'user', userMessage);
+    await db.persistNow();
+  }
 
   const snap = computePortfolioSnapshot(db, marketBundle);
   const sysPrompt = _buildLocalSystemPrompt(db.getInvestorProfile(), snap);
@@ -184,17 +220,21 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
 
       for (let r = 0; r < 6; r++) {
         onEvent({ type: 'status', message: `Thinking (${model})...` });
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.api_key)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sysPrompt }] },
-            contents,
-            tools: gemTools,
-            generationConfig: { temperature: 0.2, thinkingConfig: { includeThoughts: true } }
-          })
-        });
+        const resp = await _fetchWithWakeRetry(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.api_key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal,
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sysPrompt }] },
+              contents,
+              tools: gemTools,
+              generationConfig: { temperature: 0.2, thinkingConfig: { includeThoughts: true } }
+            })
+          },
+          msg => onEvent({ type: 'status', message: msg })
+        );
         if (!resp.ok) throw new Error(`Gemini error (${resp.status}): ${await resp.text()}`);
         const data = await resp.json();
         const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -231,12 +271,16 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
 
       for (let r = 0; r < 6; r++) {
         onEvent({ type: 'status', message: `Thinking (${model})...` });
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: hdrs,
-          signal,
-          body: JSON.stringify({ model, messages: msgs, tools: LOCAL_TOOL_SCHEMAS, tool_choice: 'auto', temperature: 0.2 })
-        });
+        const resp = await _fetchWithWakeRetry(
+          url,
+          {
+            method: 'POST',
+            headers: hdrs,
+            signal,
+            body: JSON.stringify({ model, messages: msgs, tools: LOCAL_TOOL_SCHEMAS, tool_choice: 'auto', temperature: 0.2 })
+          },
+          msg => onEvent({ type: 'status', message: msg })
+        );
         if (!resp.ok) throw new Error(`${prov} error (${resp.status}): ${await resp.text()}`);
         const data = await resp.json();
         const msg = data?.choices?.[0]?.message || {};
@@ -266,11 +310,13 @@ async function runLocalCopilotTurn({ sessionId, userMessage, db, marketBundle, m
 
     if (!finalText) finalText = 'Completed the local tool calculations above.';
     const saved = db.appendChatMessage(sessionId, 'assistant', finalText, allToolLogs, allCharts, allReasoning.join('\n\n---\n\n'), totalReasonTok);
+    await db.persistNow();
     onEvent({ type: 'message', message: saved, portfolio_updated: anyUpdated });
     onEvent({ type: 'done' });
   } catch (err) {
     if (err && err.name === 'AbortError') {
       db.appendChatMessage(sessionId, 'assistant', '*Stopped by user.*', allToolLogs, allCharts, allReasoning.join('\n\n---\n\n'), totalReasonTok);
+      await db.persistNow();
       onEvent({ type: 'stopped' });
       return;
     }

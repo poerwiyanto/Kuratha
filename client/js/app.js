@@ -2495,13 +2495,24 @@ function wireEvents() {
     window.location.href = '/login';
   });
 
-  // Auto-lock PWA/tab when returning from background after > 30s
+  // Auto-lock only after leaving the app for > 5 minutes (300,000 ms)
+  const PIN_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       _HIDDEN_AT = Date.now();
-    } else if (PIN_ENABLED && _HIDDEN_AT > 0 && (Date.now() - _HIDDEN_AT) > 30000) {
-      PIN_TOKEN = '';
-      showPinLockOverlay();
+      if (PIN_ENABLED && PIN_TOKEN) {
+        try { localStorage.setItem('kt_pin_last_active', String(_HIDDEN_AT)); } catch {}
+      }
+    } else {
+      const lastTs = Math.max(_HIDDEN_AT, Number(localStorage.getItem('kt_pin_last_active') || 0));
+      if (PIN_ENABLED && lastTs > 0 && (Date.now() - lastTs) >= PIN_LOCK_TIMEOUT_MS) {
+        PIN_TOKEN = '';
+        try { localStorage.removeItem('kt_pin_last_active'); } catch {}
+        showPinLockOverlay();
+      } else if (PIN_ENABLED && PIN_TOKEN) {
+        try { localStorage.setItem('kt_pin_last_active', String(Date.now())); } catch {}
+      }
+      _HIDDEN_AT = 0;
     }
   });
 
