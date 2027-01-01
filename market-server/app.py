@@ -13,17 +13,19 @@ import logging
 import math
 import os
 import sys
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+import time
 
 import pandas as pd
 import yaml
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -132,6 +134,25 @@ class WatchlistAddReq(BaseModel):
 def create_market_app(start_scheduler: bool = True) -> FastAPI:
     state = MarketDataState()
     refresh_lock = asyncio.Lock()
+    rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+    def _check_rate_limit(request: Request, bucket: str, max_req: int, window_sec: float = 60.0) -> None:
+        client_ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (
+            request.client.host if request.client else "unknown"
+        )
+        key = f"{bucket}:{client_ip}"
+        now = time.monotonic()
+        dq = rate_buckets[key]
+        while dq and (now - dq[0]) > window_sec:
+            dq.popleft()
+        if len(dq) >= max_req:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded. Please try again shortly.")
+        dq.append(now)
+
+    def _require_admin(x_admin_key: str | None) -> None:
+        expected = os.getenv("ADMIN_API_KEY", "").strip()
+        if expected and (x_admin_key or "").strip() != expected:
+            raise HTTPException(status_code=403, detail="Admin API key required for this endpoint.")
 
     async def _daily_cron_loop() -> None:
         while True:
@@ -328,16 +349,23 @@ def create_market_app(start_scheduler: bool = True) -> FastAPI:
         }
 
     @app.get("/api/v1/market/fundamentals/{ticker}")
-    def api_market_fundamentals(ticker: str, market: str = Query(default="auto")) -> dict[str, Any]:
+    def api_market_fundamentals(
+        request: Request,
+        ticker: str,
+        market: str = Query(default="auto"),
+    ) -> dict[str, Any]:
+        _check_rate_limit(request, "fundamentals", max_req=30, window_sec=60.0)
         return analyze_stock_fundamentals(ticker, market=market)
 
     @app.get("/api/v1/market/brave-search")
     async def api_brave_search(
+        request: Request,
         q: str = Query(..., min_length=1, max_length=400),
         count: int = Query(default=5, ge=1, le=10),
         x_brave_api_key: str | None = Header(default=None, alias="X-Brave-Api-Key"),
     ) -> dict[str, Any]:
         """Stateless CORS passthrough for client-side Brave Search (never stores or logs user key)."""
+        _check_rate_limit(request, "brave", max_req=20, window_sec=60.0)
         key = (x_brave_api_key or "").strip()
         if not key:
             raise HTTPException(status_code=400, detail="Missing X-Brave-Api-Key header.")
@@ -369,7 +397,11 @@ def create_market_app(start_scheduler: bool = True) -> FastAPI:
         return await asyncio.to_thread(_do_search)
 
     @app.post("/api/v1/market/watchlist")
-    async def api_add_watchlist(req: WatchlistAddReq) -> dict[str, Any]:
+    async def api_add_watchlist(
+        req: WatchlistAddReq,
+        x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    ) -> dict[str, Any]:
+        _require_admin(x_admin_key)
         async with refresh_lock:
             try:
                 res = await asyncio.to_thread(add_watchlist_symbol, req.symbol, req.category, req.name)
@@ -379,7 +411,11 @@ def create_market_app(start_scheduler: bool = True) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc))
 
     @app.delete("/api/v1/market/watchlist/{asset_key}")
-    async def api_remove_watchlist(asset_key: str) -> dict[str, Any]:
+    async def api_remove_watchlist(
+        asset_key: str,
+        x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    ) -> dict[str, Any]:
+        _require_admin(x_admin_key)
         async with refresh_lock:
             try:
                 await asyncio.to_thread(remove_watchlist_symbol, asset_key)
@@ -389,14 +425,26 @@ def create_market_app(start_scheduler: bool = True) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/api/v1/market/refresh")
-    async def api_refresh_market() -> dict[str, Any]:
+    async def api_refresh_market(
+        x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    ) -> dict[str, Any]:
+        _require_admin(x_admin_key)
         async with refresh_lock:
             await asyncio.to_thread(run_pipeline)
             state.reload()
             return {"ok": True, "daily_end": str(state.daily_idr.index[-1].date())}
 
+    @app.get("/privacy", response_class=HTMLResponse, include_in_schema=False)
+    def privacy_policy() -> HTMLResponse:
+        p = ROOT_DIR / "docs" / "privacy.html"
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="Privacy policy not found.")
+        return HTMLResponse(content=p.read_text(encoding="utf-8"))
+
     @app.get("/download/kuratha-debug.apk", include_in_schema=False)
     def download_apk() -> FileResponse:
+        if os.getenv("ENABLE_APK_DOWNLOAD", "true").strip().lower() in ("0", "false", "no"):
+            raise HTTPException(status_code=404, detail="Direct APK download disabled.")
         apk_path = ROOT_DIR / "dist" / "kuratha-debug.apk"
         if not apk_path.exists():
             raise HTTPException(status_code=404, detail="APK not built yet.")

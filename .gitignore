@@ -26,8 +26,11 @@ e2e-*.png
 *.pdf
 dist/
 *.apk
+*.aab
 *.keystore
 *.jks
+keystore.properties
 !Dockerfile.apk
+!Dockerfile.release
 client/node_modules/
 client/android/

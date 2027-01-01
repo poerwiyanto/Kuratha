@@ -1,0 +1,103 @@
+# syntax=docker/dockerfile:1
+# Build Play Store–ready signed Android App Bundle (.aab) AND Release APK (.apk) on Android SDK 35
+FROM node:20-bookworm
+
+ARG DEFAULT_MARKET_SERVER_URL=https://market.example.com
+ARG VERSION_CODE=1
+ARG VERSION_NAME=1.0.0
+ENV DEBIAN_FRONTEND=noninteractive
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH="${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless unzip wget curl ca-certificates python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Android Command-Line Tools & SDK 35 (Play Store API 35+ requirement)
+RUN mkdir -p ${ANDROID_HOME}/cmdline-tools && \
+    wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline.zip && \
+    unzip -q /tmp/cmdline.zip -d ${ANDROID_HOME}/cmdline-tools && \
+    mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest && \
+    rm -f /tmp/cmdline.zip && \
+    yes | sdkmanager --licenses >/dev/null && \
+    sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+WORKDIR /build/client
+COPY client/package.json ./
+RUN npm install --no-audit --no-fund
+
+COPY client/index.html client/app.css client/manifest.webmanifest client/sw.js ./www/
+COPY client/js ./www/js
+COPY client/vendor ./www/vendor
+COPY client/icons ./www/icons
+COPY client/capacitor.config.json ./
+
+# Point Capacitor webDir to www/ and bake default Market Server URL
+RUN sed -i 's|"webDir": "\."|"webDir": "www"|' capacitor.config.json && \
+    sed -i "s|http://127.0.0.1:8020|${DEFAULT_MARKET_SERVER_URL}|g" www/js/db.js www/js/local-api-shim.js
+
+RUN npx cap add android && npx cap sync android
+
+# Bump compileSdk / targetSdk to 35, set versionCode/versionName, enforce HTTPS-only, and wire release signing
+RUN python3 - "${VERSION_CODE}" "${VERSION_NAME}" <<'PYEOF'
+import pathlib, re, sys
+
+vcode = int(sys.argv[1])
+vname = sys.argv[2]
+
+vg = pathlib.Path("android/variables.gradle")
+vt = vg.read_text()
+vt = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 35", vt)
+vt = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 35", vt)
+vg.write_text(vt)
+
+bg = pathlib.Path("android/app/build.gradle")
+bt = bg.read_text()
+bt = re.sub(r"versionCode\s+\d+", f"versionCode {vcode}", bt)
+bt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{vname}"', bt)
+
+signing_block = """    signingConfigs {
+        release {
+            def propsFile = file("/tmp/keystore.properties")
+            if (propsFile.exists()) {
+                def props = new Properties()
+                props.load(new FileInputStream(propsFile))
+                storeFile file("/tmp/upload.keystore")
+                storePassword props["storePassword"]
+                keyAlias props["keyAlias"]
+                keyPassword props["keyPassword"]
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }"""
+bt = re.sub(r"buildTypes\s*\{[\s\S]*?\n    \}", signing_block.strip(), bt, count=1)
+bg.write_text(bt)
+
+mf = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+mt = mf.read_text()
+if "usesCleartextTraffic" not in mt:
+    mt = mt.replace("<application", '<application android:usesCleartextTraffic="false"', 1)
+mf.write_text(mt)
+PYEOF
+
+# Replace launcher icons across all density buckets
+RUN for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do \
+      [ -d "$d" ] || continue; \
+      cp www/icons/icon-192.png "$d/ic_launcher.png"; \
+      cp www/icons/icon-192.png "$d/ic_launcher_round.png"; \
+      cp www/icons/icon-192.png "$d/ic_launcher_foreground.png"; \
+    done
+
+# Build BOTH signed Play Store .aab AND signed release .apk using BuildKit secrets (never baked into layers)
+RUN --mount=type=secret,id=upload_keystore,target=/tmp/upload.keystore \
+    --mount=type=secret,id=keystore_props,target=/tmp/keystore.properties \
+    cd android && ./gradlew bundleRelease assembleRelease --no-daemon && \
+    mkdir -p /out && \
+    cp app/build/outputs/bundle/release/app-release.aab /out/kuratha-release.aab && \
+    cp app/build/outputs/apk/release/app-release.apk /out/kuratha-release.apk

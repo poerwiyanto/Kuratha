@@ -1123,7 +1123,8 @@ function renderWelcomeState(feed) {
           <strong>${escHtml(q.title)}</strong>
           <span>${escHtml(q.desc)}</span>
         </button>`).join('')}
-    </div>`;
+    </div>
+    <p class="muted" style="font-size:11px;margin-top:12px;">Analytics &amp; portfolio tracking only — not licensed financial advice. AI replies come from your configured BYOK provider.</p>`;
   wrap.querySelectorAll('[data-welcome-prompt]').forEach(btn => {
     btn.addEventListener('click', () => {
       const q = QUICK_PROMPTS[Number(btn.dataset.welcomePrompt)];

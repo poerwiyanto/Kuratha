@@ -86,8 +86,8 @@ python3 -m http.server 8090 --directory client
 ```
 Open `http://127.0.0.1:8090`, tap the **gear icon** in **Markets** to set your Market Data Server URL, and configure your LLM key in **Copilot → Settings (gear icon)**.
 
-### 3. Build the Android APK (Docker)
-Build a sideloadable Android APK with your Market Data Server URL baked in (pass a persistent keystore via BuildKit secret so future updates install in-place without losing data):
+### 3. Build Android APK & Play Store Release Bundle (`.aab` + `.apk`)
+Build a sideloadable debug APK:
 ```bash
 docker build -f client/Dockerfile.apk \
   --secret id=debug_keystore,src=dist/kuratha-debug.keystore \
@@ -96,4 +96,18 @@ docker build -f client/Dockerfile.apk \
 
 docker run -v "$PWD/dist:/export" kuratha-apk-builder \
   cp /out/kuratha-debug.apk /export/kuratha-debug.apk
+```
+
+Build a **Play Store–ready release** (Android SDK 35, HTTPS-only, signed with your upload keystore) outputting **both** `kuratha-release.aab` (for Google Play Console) and `kuratha-release.apk` (for direct sideloading):
+```bash
+docker build -f client/Dockerfile.release \
+  --secret id=upload_keystore,src=dist/kuratha-upload.keystore \
+  --secret id=keystore_props,src=dist/keystore.properties \
+  --build-arg DEFAULT_MARKET_SERVER_URL=https://market.example.com \
+  --build-arg VERSION_CODE=1 \
+  --build-arg VERSION_NAME=1.0.0 \
+  -t kuratha-release-builder .
+
+docker run -v "$PWD/dist:/export" kuratha-release-builder \
+  cp /out/kuratha-release.aab /out/kuratha-release.apk /export/
 ```

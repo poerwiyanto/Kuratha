@@ -109,6 +109,25 @@ class TestRiskAndMarketServer(unittest.TestCase):
             self.assertGreater(len(sb.json()["daily_dates"]), 200)
             self.assertGreater(len(sb.json()["crisis_dates"]), 50)
 
+            pv = client.get("/privacy")
+            self.assertEqual(pv.status_code, 200)
+            self.assertIn("Kuratha Privacy Policy", pv.text)
+
+            br = client.get("/api/v1/market/brave-search?q=test")
+            self.assertEqual(br.status_code, 400)
+
+            import os
+            old_admin = os.environ.get("ADMIN_API_KEY")
+            os.environ["ADMIN_API_KEY"] = "secret-admin-test"
+            try:
+                r_denied = client.post("/api/v1/market/refresh")
+                self.assertEqual(r_denied.status_code, 403)
+            finally:
+                if old_admin is None:
+                    os.environ.pop("ADMIN_API_KEY", None)
+                else:
+                    os.environ["ADMIN_API_KEY"] = old_admin
+
 
 if __name__ == "__main__":
     unittest.main()

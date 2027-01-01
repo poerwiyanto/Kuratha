@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY config ./config
 COPY src ./src
 COPY market-server ./market-server
+COPY docs/privacy.html ./docs/privacy.html
 COPY data/cache ./data/cache
 
 EXPOSE 8000
