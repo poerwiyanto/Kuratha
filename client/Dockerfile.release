@@ -86,13 +86,15 @@ if "usesCleartextTraffic" not in mt:
 mf.write_text(mt)
 PYEOF
 
-# Replace launcher icons across all density buckets
+# Replace launcher icons & splash screen across all density buckets + configure Android 12+ SplashScreen theme
 RUN for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do \
       [ -d "$d" ] || continue; \
       cp www/icons/icon-192.png "$d/ic_launcher.png"; \
       cp www/icons/icon-192.png "$d/ic_launcher_round.png"; \
       cp www/icons/icon-192.png "$d/ic_launcher_foreground.png"; \
-    done
+    done && \
+    find android/app/src/main/res -name "splash.png" -exec cp www/icons/splash.png {} \; && \
+    sed -i 's|<item name="android:background">@drawable/splash</item>|<item name="android:background">@drawable/splash</item><item name="windowSplashScreenBackground">#0a1a29</item><item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item><item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>|' android/app/src/main/res/values/styles.xml
 
 # Build BOTH signed Play Store .aab AND signed release .apk using BuildKit secrets (never baked into layers)
 RUN --mount=type=secret,id=upload_keystore,target=/tmp/upload.keystore \

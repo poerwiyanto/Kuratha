@@ -37,13 +37,15 @@ RUN sed -i 's|"webDir": "\."|"webDir": "www"|' capacitor.config.json && \
 
 RUN npx cap add android && npx cap sync android
 
-# Replace default Capacitor launcher icons with Kuratha's golden tortoise icon (skip mipmap-anydpi-v26 XML folder)
+# Replace default Capacitor launcher icons & splash screen with Kuratha's golden tortoise artwork
 RUN for d in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do \
       [ -d "$d" ] || continue; \
       cp www/icons/icon-192.png "$d/ic_launcher.png"; \
       cp www/icons/icon-192.png "$d/ic_launcher_round.png"; \
       cp www/icons/icon-192.png "$d/ic_launcher_foreground.png"; \
-    done
+    done && \
+    find android/app/src/main/res -name "splash.png" -exec cp www/icons/splash.png {} \; && \
+    sed -i 's|<item name="android:background">@drawable/splash</item>|<item name="android:background">@drawable/splash</item><item name="windowSplashScreenBackground">#0a1a29</item><item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item><item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>|' android/app/src/main/res/values/styles.xml
 
 # Sign with persistent host debug keystore when provided via BuildKit secret so upgrades preserve on-device data
 RUN --mount=type=secret,id=debug_keystore,target=/tmp/debug.keystore \

@@ -1,6 +1,6 @@
 /* Kuratha Local-First PWA Service Worker — Offline-First App Shell + SQLite WASM */
 
-const CACHE_VERSION = 'kt-local-v15';
+const CACHE_VERSION = 'kt-local-v16';
 const PRECACHE_URLS = [
   './',
   './index.html',
