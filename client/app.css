@@ -1640,3 +1640,18 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .chart-hero-card { position: static; }
   #toast { bottom: 24px; }
 }
+
+/* ---------- Full-Screen Launch Splash ---------- */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #081420 url('./icons/splash.png') center center / cover no-repeat;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+  pointer-events: all;
+}
+.app-splash.hide {
+  opacity: 0;
+  pointer-events: none;
+}

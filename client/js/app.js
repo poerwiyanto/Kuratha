@@ -2696,11 +2696,24 @@ if (startTab && ['chat', 'ledger', 'prices'].includes(startTab)) {
   switchNav(startTab);
 }
 
+const _BOOT_T0 = Date.now();
+function hideAppSplash() {
+  const el = document.getElementById('appSplash');
+  if (!el || el.dataset.hidden === '1') return;
+  el.dataset.hidden = '1';
+  const wait = Math.max(0, 850 - (Date.now() - _BOOT_T0));
+  setTimeout(() => {
+    el.classList.add('hide');
+    setTimeout(() => { try { el.remove(); } catch {} }, 380);
+  }, wait);
+}
+
 async function bootApp() {
   try {
     const res = await fetch('/api/v1/auth/session');
     if (res.status === 401) {
       showPinLockOverlay();
+      hideAppSplash();
       return;
     }
     const sess = await res.json();
@@ -2708,12 +2721,15 @@ async function bootApp() {
     if (sess.pin_enabled && !sess.pin_unlocked) {
       PIN_TOKEN = '';
       showPinLockOverlay();
+      hideAppSplash();
       return;
     }
     PIN_TOKEN = sess.pin_token || '';
     await initAll();
+    hideAppSplash();
   } catch (err) {
     console.error(err);
+    hideAppSplash();
     showToast('Failed to load workspace data', 'err');
   }
 }

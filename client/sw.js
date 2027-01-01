@@ -1,6 +1,6 @@
 /* Kuratha Local-First PWA Service Worker — Offline-First App Shell + SQLite WASM */
 
-const CACHE_VERSION = 'kt-local-v16';
+const CACHE_VERSION = 'kt-local-v17';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -16,7 +16,8 @@ const PRECACHE_URLS = [
   './js/local-api-shim.js',
   './js/app.js',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/splash.png'
 ];
 
 self.addEventListener('install', e => {
